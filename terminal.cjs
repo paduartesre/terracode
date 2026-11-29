@@ -22,7 +22,7 @@
 //   - minimize is client-side only: the panel hides but the SSE connection and
 //     shell stay alive; restoring reconnects to the same session.
 //   - a session that never gets a viewer within VIEWER_TIMEOUT_MS is closed;
-//     when a running session's viewer disconnects, the shell is terminated.
+//     when a running session's last viewer disconnects, the shell is terminated.
 //   - closing (or any termination) kills the shell and its remaining child
 //     processes: SIGHUP first, then SIGKILL to the whole process group.
 
@@ -581,9 +581,10 @@ function createTerminalApi(app, { resolveSafe, respondResolve, port, allowedOrig
     res.status(201).json({ id: record.id, state: record.state, dir: record.dir });
   });
 
-  // SSE output stream. One viewer per session; the connection staying open is
-  // what keeps a minimized panel alive. When it really disconnects (or the
-  // session ends), the shell is terminated and the record keeps its status.
+  // SSE output stream. Every open tab that restores the session attaches as a
+  // viewer; a connection staying open is what keeps a minimized panel alive.
+  // When the last viewer disconnects (or the session ends), the shell is
+  // terminated and the record keeps its status.
   app.get('/api/terminal/sessions/:id/stream', (req, res) => {
     if (!requireAuth(req, res)) return;
     const record = findSession(req, res);
@@ -641,6 +642,9 @@ function createTerminalApi(app, { resolveSafe, respondResolve, port, allowedOrig
     req.on('close', () => {
       clearInterval(heartbeat);
       if (!record.viewers.delete(res)) return; // stream already ended server-side
+      // Another tab may have restored the same session; only the last viewer
+      // leaving ends the shell.
+      if (record.viewers.size > 0) return;
       if (record.state === 'starting' || record.state === 'running') {
         closeSession(record, 'viewer-disconnect');
       }

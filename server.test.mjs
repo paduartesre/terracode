@@ -5548,6 +5548,38 @@ describe('terminal (/api/terminal/*)', () => {
     expect(state.closeReason).toBe('viewer-disconnect')
   })
 
+  it('keeps the shell alive while another viewer is still attached', async () => {
+    // A second browser tab restores the same live session (listTerminalSessions
+    // + attach). Closing the first tab must not kill the shell the second one
+    // is still using; the shell ends when the last viewer leaves.
+    const created = (await authedTerm(request(app).post('/api/terminal/sessions').set('Content-Type', 'application/json').send({ path: root }))).body
+    const first = await StreamClient.connect(port, created.id)
+    const second = await StreamClient.connect(port, created.id)
+    try {
+      await first.waitFrame('hello')
+      await second.waitFrame('hello')
+      first.close()
+      await new Promise(r => setTimeout(r, 300))
+      expect((await listSessions()).find(x => x.id === created.id).state).toBe('running')
+
+      const input = await authedTerm(request(app).post(`/api/terminal/sessions/${created.id}/input`).set('Content-Type', 'application/json').send({ data: 'echo tc-second-viewer\n' }))
+      expect(input.status).toBe(200)
+      const seen = () => second.frames.filter(f => f.type === 'data').map(f => f.text).join('')
+      for (let i = 0; i < 50 && !seen().includes('tc-second-viewer'); i++) await new Promise(r => setTimeout(r, 100))
+      expect(seen()).toContain('tc-second-viewer')
+    } finally {
+      first.close()
+      second.close()
+    }
+    let state = null
+    for (let i = 0; i < 50 && state === null; i++) {
+      const s = (await listSessions()).find(x => x.id === created.id)
+      if (s.state === 'closed') state = s
+      else await new Promise(r => setTimeout(r, 100))
+    }
+    expect(state?.closeReason).toBe('viewer-disconnect')
+  })
+
   it('validates resize dimensions and input type/size', async () => {
     const created = (await authedTerm(request(app).post('/api/terminal/sessions').set('Content-Type', 'application/json').send({ path: root }))).body
     const stream = await StreamClient.connect(port, created.id) // keep it alive while probing
