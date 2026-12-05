@@ -757,6 +757,40 @@ const waitForMarker = (file) => new Promise((resolve, reject) => {
   check()
 })
 
+// CVE-2026-110910 regression: qs is a transitive dependency (express/body-parser,
+// superagent); it is resolved here through the hoisted install rather than added
+// as a direct dependency. With allowEmptyArrays enabled, keys containing query
+// delimiters must stay encoded data and never inject additional parameters.
+describe('qs query encoding (CVE-2026-110910)', () => {
+  it('encodes delimiter-bearing keys when stringifying empty arrays', async () => {
+    const { default: qs } = await import('qs')
+    // '=' and '&' inside a key must be percent-encoded, not emitted raw.
+    expect(qs.stringify({ 'a=b': [] }, { allowEmptyArrays: true })).toBe('a%3Db[]')
+    expect(qs.stringify({ 'a&b': [] }, { allowEmptyArrays: true })).toBe('a%26b[]')
+  })
+
+  it('does not inject extra parameters when re-parsing empty-array output', async () => {
+    const { default: qs } = await import('qs')
+    // The vulnerable 6.16.1 emitted "k=ey[]" which reparsed as two parameters;
+    // the encoded form must round-trip to a single key holding an empty array.
+    const serialized = qs.stringify({ 'k=ey': [] }, { allowEmptyArrays: true })
+    expect(serialized).toBe('k%3Dey[]')
+    const parsed = qs.parse(serialized, { allowEmptyArrays: true })
+    expect(Object.keys(parsed)).toEqual(['k=ey'])
+    expect(parsed['k=ey']).toEqual([])
+  })
+
+  it('keeps delimiter-bearing object keys as data through parse round-trips', async () => {
+    const { default: qs } = await import('qs')
+    const serialized = qs.stringify({ 'x=y': ['v1'], 'p&q': ['v2'] }, { allowEmptyArrays: true })
+    // No raw delimiters may appear outside their encoded form in the output.
+    expect(serialized).not.toMatch(/[^%]y=|&q/)
+    const parsed = qs.parse(serialized, { allowEmptyArrays: true })
+    expect(parsed['x=y']).toEqual(['v1'])
+    expect(parsed['p&q']).toEqual(['v2'])
+  })
+})
+
 describe('GET /api/files', () => {
   it('rejects a missing path param with 400', async () => {
     const res = await request(app).get('/api/files')
@@ -4208,81 +4242,125 @@ describe('git branch/remote/sync operations', () => {
   })
 })
 
-// Opens an SSE stream against `baseUrl` and collects payloads for up to `ms`
-// milliseconds, finishing early when the optional `until(payloads)` predicate
-// matches. Both promises are returned immediately:
-// - `connected` resolves only once the server's hello frame has been received
-//   (the client is registered for broadcasts at that point) and rejects on
-//   connection error, premature closure before hello, or timeout. Callers must
-//   await it before touching the filesystem so observed events cannot be missed
-//   and negative assertions cannot pass on a stream that never connected.
-// - `result` resolves with { headers, payloads } when the window ends.
-function collectEvents(baseUrl, ms, until = null) {
-  let markReady
-  let failReady
+// Opens an SSE stream against `baseUrl` and collects payloads. Both promises are
+// returned immediately:
+// - `connected`: resolves only once the server's hello frame has been received
+//   (the client is registered for broadcasts at that point); rejects on
+//   connection error, termination before hello, or the bounded readiness timeout
+//   (`readinessMs`, independent of the observation window). Callers must await it
+//   before touching the filesystem so observed events cannot be missed and
+//   negative assertions cannot pass on a stream that never connected.
+// - `result`: resolves with { headers, payloads } when the observation window —
+//   started after hello — expires or `until(payloads)` matches; rejects when the
+//   stream ends, closes, or errors before collection completes, including after
+//   hello. Completion is tracked explicitly: socket events triggered by cleanup
+//   after a successful settle are harmless no-ops, and every completion path
+//   clears its timers and releases the connection.
+function collectEvents(baseUrl, ms, until = null, readinessMs = 5_000) {
+  let resolveConnected
+  let rejectConnected
   const connected = new Promise((resolve, reject) => {
-    markReady = resolve
-    failReady = reject
+    resolveConnected = resolve
+    rejectConnected = reject
   })
-  // A rejected readiness must never surface as an unhandled rejection when a
-  // caller inspects `result` without awaiting `connected`.
+  let resolveResult
+  let rejectResult
+  const result = new Promise((resolve, reject) => {
+    resolveResult = resolve
+    rejectResult = reject
+  })
+  // Both promises can reject; keep a rejection no caller awaits from surfacing as
+  // an unhandled rejection. Callers that await still observe the rejection.
   connected.catch(() => {})
+  result.catch(() => {})
 
-  const result = new Promise(resolve => {
-    const payloads = []
-    let buffer = ''
-    let done = false
-    let headers = {}
-    const finish = () => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      req.destroy()
-      resolve({ headers, payloads })
-    }
-    const timer = setTimeout(() => {
-      failReady(new Error('Timed out waiting for the event stream hello frame'))
-      finish()
-    }, ms)
-    const req = http.get(`${baseUrl}/api/events`, res => {
-      headers = res.headers
-      res.setEncoding('utf8')
-      res.on('data', chunk => {
-        buffer += chunk
-        let idx
-        while ((idx = buffer.indexOf('\n\n')) !== -1) {
-          const frame = buffer.slice(0, idx)
-          buffer = buffer.slice(idx + 2)
-          for (const line of frame.split('\n')) {
-            if (!line.startsWith('data: ')) continue
-            try {
-              const payload = JSON.parse(line.slice(6))
-              payloads.push(payload)
-              if (payload !== null && typeof payload === 'object' && payload.type === 'hello') markReady()
-            } catch {
-              // malformed frame; ignore it
+  const payloads = []
+  let headers = {}
+  let buffer = ''
+  let completed = false // explicit completion tracking; set by the first settle
+  let ready = false // hello received: readiness resolved, window may start
+  let req = null
+  let res = null
+  let readinessTimer = null
+  let windowTimer = null
+
+  const release = () => {
+    if (readinessTimer !== null) clearTimeout(readinessTimer)
+    if (windowTimer !== null) clearTimeout(windowTimer)
+    readinessTimer = null
+    windowTimer = null
+    if (req !== null) req.destroy()
+    if (res !== null) res.destroy()
+  }
+
+  const succeed = () => {
+    if (completed) return
+    completed = true
+    release()
+    resolveResult({ headers, payloads })
+  }
+
+  const fail = error => {
+    if (completed) return
+    completed = true
+    release()
+    // A failure before hello also rejects readiness; after hello, connected is
+    // already resolved and only the collection fails.
+    if (!ready) rejectConnected(error)
+    rejectResult(error)
+  }
+
+  const onResponse = response => {
+    res = response
+    headers = response.headers
+    response.setEncoding('utf8')
+    response.on('data', chunk => {
+      buffer += chunk
+      let idx
+      while ((idx = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        for (const line of frame.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const payload = JSON.parse(line.slice(6))
+            payloads.push(payload)
+            if (!ready && payload !== null && typeof payload === 'object' && payload.type === 'hello') {
+              ready = true
+              if (readinessTimer !== null) clearTimeout(readinessTimer)
+              readinessTimer = null
+              resolveConnected()
+              // The observation window starts only after hello.
+              windowTimer = setTimeout(succeed, ms)
             }
+          } catch {
+            // malformed frame; ignore it
           }
         }
-        if (until !== null && until(payloads)) finish()
-      })
-      res.on('end', () => {
-        failReady(new Error('Event stream closed before the hello frame'))
-        finish()
-      })
-      // A destroyed socket fires neither 'end' nor a request error; 'close' is
-      // the reliable termination signal. No-op once finish() already ran, and
-      // failReady only surfaces when hello never arrived.
-      res.on('close', () => {
-        failReady(new Error('Event stream closed before the hello frame'))
-        finish()
-      })
+      }
+      if (ready && !completed && until !== null && until(payloads)) succeed()
     })
-    req.on('error', error => {
-      failReady(error)
-      finish()
-    })
-  })
+    response.on('end', () => fail(new Error(ready
+      ? 'Event stream ended before the observation window completed'
+      : 'Event stream ended before the hello frame')))
+    // A destroyed socket fires neither 'end' nor a request error; 'close' is the
+    // reliable termination signal. Harmless once completed (guarded by fail()).
+    response.on('close', () => fail(new Error(ready
+      ? 'Event stream closed before the observation window completed'
+      : 'Event stream closed before the hello frame')))
+    response.on('error', error => fail(error))
+  }
+
+  try {
+    req = http.get(`${baseUrl}/api/events`, onResponse)
+  } catch (error) {
+    fail(error)
+    return { connected, result }
+  }
+  req.on('error', error => fail(error))
+  readinessTimer = setTimeout(() => {
+    if (!completed && !ready) fail(new Error('Timed out waiting for the event stream hello frame'))
+  }, readinessMs)
 
   return { connected, result }
 }
@@ -4540,11 +4618,18 @@ describe('SSE readiness synchronization (collectEvents)', () => {
   it('holds filesystem operations until the hello frame arrives on a delayed stream', async () => {
     const delayMs = 200
     let helloTimer = null
+    let matchTimer = null
     const slow = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-      helloTimer = setTimeout(() => res.write('data: {"type":"hello"}\n\n'), delayMs)
+      helloTimer = setTimeout(() => {
+        res.write('data: {"type":"hello"}\n\n')
+        // After hello, send the frame the predicate waits for so collection
+        // completes through an explicit match rather than a forced disconnect.
+        matchTimer = setTimeout(() => res.write('data: {"type":"fs-change","paths":["gate"]}\n\n'), 50)
+      }, delayMs)
       req.on('close', () => {
         clearTimeout(helloTimer)
+        clearTimeout(matchTimer)
         res.end()
       })
     })
@@ -4553,7 +4638,11 @@ describe('SSE readiness synchronization (collectEvents)', () => {
     const marker = path.join(base, `gate-marker-${Date.now()}.txt`)
     try {
       expect(fs.existsSync(marker)).toBe(false)
-      const { connected, result } = collectEvents(baseUrl, 5000)
+      const { connected, result } = collectEvents(
+        baseUrl,
+        5_000,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('gate'))
+      )
       let mutated = false
       // Mirrors the watcher tests: the filesystem operation is gated on readiness.
       const gate = (async () => {
@@ -4568,13 +4657,15 @@ describe('SSE readiness synchronization (collectEvents)', () => {
       expect(mutated).toBe(true)
       expect(fs.existsSync(marker)).toBe(true)
       fs.rmSync(marker)
-      // Release the stream and drain the collector; hello must be among payloads.
-      slow.closeAllConnections()
+      // Collection completes through the predicate; hello must be among payloads.
       const { payloads } = await result
-      expect(payloads.some(p => p.type === 'hello')).toBe(true)
+      expect(payloads[0]).toEqual({ type: 'hello' })
+      expect(payloads.some(p => p.type === 'fs-change')).toBe(true)
     } finally {
       clearTimeout(helloTimer)
+      clearTimeout(matchTimer)
       if (fs.existsSync(marker)) fs.rmSync(marker)
+      slow.closeAllConnections()
       await new Promise(resolve => slow.close(resolve))
     }
   })
@@ -4586,7 +4677,7 @@ describe('SSE readiness synchronization (collectEvents)', () => {
     const deadUrl = `http://127.0.0.1:${probe.address().port}`
     await new Promise(resolve => probe.close(resolve))
 
-    const { connected, result } = collectEvents(deadUrl, 1500)
+    const { connected, result } = collectEvents(deadUrl, 1_500)
     // A negative-event test awaits readiness before asserting "no events were
     // observed"; with a failed connection that await must throw instead of
     // resolving into an empty payload list that would silently pass.
@@ -4598,13 +4689,12 @@ describe('SSE readiness synchronization (collectEvents)', () => {
       expect(error).toBeInstanceOf(Error)
     }
     expect(reachedNegativeAssertion).toBe(false)
-    // The collector still settles so no handles dangle; its empty payloads are
-    // exactly what would have produced the false pass had readiness not rejected.
-    const { payloads } = await result
-    expect(payloads).toEqual([])
+    // The collection rejects too: an empty payload list resolving successfully is
+    // exactly the false pass that readiness rejection prevents.
+    await expect(result).rejects.toThrow()
   })
 
-  it('rejects readiness on premature closure and on a stream that never sends hello', async () => {
+  it('rejects readiness and collection on termination before hello', async () => {
     // Accepts the connection and ends the response without sending any frame.
     const abrupt = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -4612,30 +4702,162 @@ describe('SSE readiness synchronization (collectEvents)', () => {
     })
     await new Promise(resolve => abrupt.listen(0, '127.0.0.1', resolve))
     try {
-      const first = collectEvents(`http://127.0.0.1:${abrupt.address().port}`, 2000)
-      await expect(first.connected).rejects.toThrow(/closed before the hello/)
-      await first.result // settles via finish() when the response ends
+      const first = collectEvents(`http://127.0.0.1:${abrupt.address().port}`, 2_000)
+      await expect(first.connected).rejects.toThrow(/ended before the hello frame/)
+      await expect(first.result).rejects.toThrow(/ended before the hello frame/)
     } finally {
       abrupt.closeAllConnections()
       await new Promise(resolve => abrupt.close(resolve))
     }
 
-    // Stays open but never writes anything: readiness must reject at the timeout.
+    // Stays open but never writes anything: readiness and collection must both
+    // reject at the bounded readiness timeout.
     const silent = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       req.on('close', () => res.end())
     })
     await new Promise(resolve => silent.listen(0, '127.0.0.1', resolve))
     try {
-      const second = collectEvents(`http://127.0.0.1:${silent.address().port}`, 300)
+      const second = collectEvents(`http://127.0.0.1:${silent.address().port}`, 5_000, null, 300)
       await expect(second.connected).rejects.toThrow(/Timed out/)
-      await second.result // settles via finish() on timeout
+      await expect(second.result).rejects.toThrow(/Timed out/)
     } finally {
       silent.closeAllConnections()
       await new Promise(resolve => silent.close(resolve))
     }
   })
+
+  it('rejects the collection on premature EOF after hello', async () => {
+    // Sends hello (readiness succeeds), then ends the response mid-observation.
+    const eof = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.end(), 50)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => eof.listen(0, '127.0.0.1', resolve))
+    try {
+      const { connected, result } = collectEvents(`http://127.0.0.1:${eof.address().port}`, 5_000)
+      await connected // hello arrived: readiness is fine
+      await expect(result).rejects.toThrow(/ended before the observation window completed/)
+    } finally {
+      eof.closeAllConnections()
+      await new Promise(resolve => eof.close(resolve))
+    }
+  })
+
+  it('rejects the collection on socket failure after hello', async () => {
+    // Sends hello, then destroys the socket: surfaces as a request error or an
+    // aborted/closed response before the observation window completes.
+    const broken = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => req.socket.destroy(), 50)
+    })
+    await new Promise(resolve => broken.listen(0, '127.0.0.1', resolve))
+    try {
+      const { connected, result } = collectEvents(`http://127.0.0.1:${broken.address().port}`, 5_000)
+      await connected // hello arrived: readiness is fine
+      await expect(result).rejects.toThrow(/observation window completed|aborted/)
+    } finally {
+      broken.closeAllConnections()
+      await new Promise(resolve => broken.close(resolve))
+    }
+  })
+
+  it('keeps a connected quiet stream observable for the complete window', async () => {
+    // Sends hello and stays silent: collection must run the full window and then
+    // resolve successfully with what was observed (the hello frame).
+    const quiet = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => quiet.listen(0, '127.0.0.1', resolve))
+    try {
+      const windowMs = 400
+      const startedAt = Date.now()
+      const { connected, result } = collectEvents(`http://127.0.0.1:${quiet.address().port}`, windowMs)
+      await connected
+      const helloAt = Date.now()
+      const { payloads } = await result
+      // The window is measured from hello and ran to expiry, not cut short.
+      expect(Date.now() - helloAt).toBeGreaterThanOrEqual(windowMs - 50)
+      expect(payloads).toEqual([{ type: 'hello' }])
+      expect(startedAt).toBeLessThan(helloAt + windowMs)
+    } finally {
+      quiet.closeAllConnections()
+      await new Promise(resolve => quiet.close(resolve))
+    }
+  })
+
+  it('completes successfully when the until predicate matches before the window ends', async () => {
+    const match = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.write('data: {"type":"fs-change","paths":["matched.txt"]}\n\n'), 50)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => match.listen(0, '127.0.0.1', resolve))
+    try {
+      const windowMs = 5_000 // far longer than the match delay: proves early completion
+      const startedAt = Date.now()
+      const { connected, result } = collectEvents(
+        `http://127.0.0.1:${match.address().port}`,
+        windowMs,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('matched.txt'))
+      )
+      await connected
+      const { payloads } = await result
+      expect(Date.now() - startedAt).toBeLessThan(windowMs / 2) // resolved early, not at expiry
+      expect(payloads[0]).toEqual({ type: 'hello' })
+      expect(sawChangePayloads(payloads, 'matched.txt')).toBe(true)
+    } finally {
+      match.closeAllConnections()
+      await new Promise(resolve => match.close(resolve))
+    }
+  })
+
+  it('produces no additional failure from cleanup after successful completion', async () => {
+    const clean = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.write('data: {"type":"fs-change","paths":["done.txt"]}\n\n'), 30)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => clean.listen(0, '127.0.0.1', resolve))
+    const unhandled = []
+    const onUnhandled = reason => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const { connected, result } = collectEvents(
+        `http://127.0.0.1:${clean.address().port}`,
+        5_000,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('done.txt'))
+      )
+      await connected
+      const settled = await result // completed successfully via the predicate
+      expect(settled.payloads.length).toBeGreaterThanOrEqual(2)
+
+      // Cleanup AFTER completion: destroy connections and close the server. The
+      // resulting socket events must not reject, throw, or leak rejections.
+      clean.closeAllConnections()
+      await new Promise(resolve => clean.close(resolve))
+      await new Promise(resolve => setTimeout(resolve, 80)) // let stray events land
+
+      const again = await result.then(value => ({ ok: value }), error => ({ error }))
+      expect(again.ok).toBeDefined() // still fulfilled with the original payloads
+      expect(unhandled).toEqual([]) // no unhandled rejections from cleanup
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      clean.closeAllConnections()
+      await new Promise(resolve => clean.close(resolve))
+    }
+  })
 })
+
+const sawChangePayloads = (payloads, p) =>
+  payloads.some(e => e.type === 'fs-change' && Array.isArray(e.paths) && e.paths.includes(p))
 
 
 describe('Terraform graph / drift / registry / cost', () => {
