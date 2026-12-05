@@ -62,7 +62,7 @@ async function stop(code) {
   // they are gone nothing keeps the event loop alive, and an early exit would
   // skip the SIGKILL pass for children that ignore SIGHUP.
   await api.stopTerminals?.();
-  api.stopFileWatcher();
+  await api.stopFileWatcher();
   web.close();
   backend.close();
   web.closeAllConnections();
