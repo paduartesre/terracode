@@ -734,7 +734,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (stopFileWatcher !== null) stopFileWatcher()
+  if (stopFileWatcher !== null) await stopFileWatcher()
   if (registryServer !== null) await new Promise(resolve => registryServer.close(resolve))
   fs.rmSync(base, { recursive: true, force: true })
 })
@@ -4211,42 +4211,94 @@ describe('git branch/remote/sync operations', () => {
 describe('file watching & live events', () => {
   let server = null
   let url = ''
+  let watcher = null // chokidar instance from startFileWatcher, for readiness waits
   // base is only known after the top-level beforeAll runs, so resolve lazily.
   let lateRepo = '' // fresh dir: never added as a root before
   let lateFile = ''
+  let selfWriteFile = ''
+  let doomedFile = ''
 
   beforeAll(async () => {
     lateRepo = path.join(base, 'late-repo')
     lateFile = path.join(lateRepo, 'late.txt')
     fs.mkdirSync(lateRepo)
+    // Exists before the root is added at runtime: the initial scan tracks it
+    // silently (ignoreInitial), so appending later proves live watching.
+    fs.writeFileSync(lateFile, 'late\n')
+    selfWriteFile = path.join(root, 'selfwrite.txt')
+    fs.writeFileSync(selfWriteFile, 'v1\n')
+    // Created before the watcher starts: tracked silently by the initial scan,
+    // so deleting it later emits a clean unlink (no awaitWriteFinish-held add).
+    doomedFile = path.join(root, 'doomed.txt')
+    fs.writeFileSync(doomedFile, 'bye\n')
+
     // A real (ephemeral-port) HTTP server so SSE streams can be read end-to-end.
     await new Promise(resolve => {
       server = app.listen(0, '127.0.0.1', resolve)
     })
     url = `http://127.0.0.1:${server.address().port}`
-    startFileWatcher([root])
+    watcher = startFileWatcher([root])
+    if (watcher !== null) await waitForWatcherReady(watcher)
   })
 
   afterAll(async () => {
-    stopFileWatcher()
+    await stopFileWatcher()
     if (server !== null) await new Promise(resolve => server.close(resolve))
   })
 
+  // Resolves when chokidar finishes its initial scan ('ready'). Attached
+  // synchronously right after startFileWatcher, so the event cannot be missed.
+  const waitForWatcherReady = (w, timeoutMs = 10_000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      w.off('ready', onReady)
+      reject(new Error('Timed out waiting for the watcher to become ready'))
+    }, timeoutMs)
+    function onReady() {
+      clearTimeout(timer)
+      resolve()
+    }
+    w.once('ready', onReady)
+  })
+
+  // Resolves once chokidar reports `dir` among its watched directories, i.e. the
+  // add triggered by POST /api/roots has been processed and subscribed.
+  const waitForRootWatched = (w, dir, timeoutMs = 10_000) => new Promise((resolve, reject) => {
+    const wanted = fs.realpathSync(dir)
+    const startedAt = Date.now()
+    const tick = () => {
+      for (const key of Object.keys(w.getWatched())) {
+        if (key === wanted || key.startsWith(wanted + path.sep)) return resolve()
+      }
+      if (Date.now() - startedAt > timeoutMs) {
+        reject(new Error(`Timed out waiting for ${dir} to be watched`))
+        return
+      }
+      setTimeout(tick, 25)
+    }
+    tick()
+  })
+
   // Collect SSE data payloads for up to `ms` milliseconds. Resolves early when
-  // the optional `until(payloads)` predicate returns true. Returns the response
-  // headers plus every parsed JSON payload received in the window.
+  // the optional `until(payloads)` predicate returns true. The returned
+  // `connected` promise resolves once the first frame arrives (the server has
+  // registered this client), so tests can trigger filesystem changes without a
+  // fixed connect delay. Returns the response headers plus every parsed JSON
+  // payload received in the window.
   function collectEvents(ms, until = null) {
     return new Promise(resolve => {
       const payloads = []
       let buffer = ''
       let done = false
       let headers = {}
+      let markConnected
+      const connected = new Promise(r => { markConnected = r })
       const finish = () => {
         if (done) return
         done = true
         clearTimeout(timer)
         req.destroy()
-        resolve({ headers, payloads })
+        markConnected() // never leave a waiter hanging if the stream dies first
+        resolve({ headers, payloads, connected })
       }
       const timer = setTimeout(finish, ms)
       const req = http.get(`${url}/api/events`, res => {
@@ -4267,6 +4319,7 @@ describe('file watching & live events', () => {
               }
             }
           }
+          if (payloads.length > 0) markConnected()
           if (until !== null && until(payloads)) finish()
         })
       })
@@ -4286,7 +4339,7 @@ describe('file watching & live events', () => {
   it('broadcasts fs-change events when a file is created on disk', async () => {
     const target = path.join(root, 'watched.txt')
     const pending = collectEvents(8000, ps => sawChange(ps, target))
-    await new Promise(r => setTimeout(r, 300)) // let the stream connect first
+    await pending.connected // stream is live before the write
     fs.writeFileSync(target, 'born\n')
     const { payloads } = await pending
     expect(sawChange(payloads, target)).toBe(true)
@@ -4295,35 +4348,114 @@ describe('file watching & live events', () => {
   it('broadcasts fs-change events when a directory is created', async () => {
     const dir = path.join(root, 'watched-dir')
     const pending = collectEvents(8000, ps => sawChange(ps, dir))
-    await new Promise(r => setTimeout(r, 300))
+    await pending.connected
     fs.mkdirSync(dir)
     const { payloads } = await pending
     expect(sawChange(payloads, dir)).toBe(true)
   })
 
-  it('does not echo changes made by the API itself', async () => {
-    const target = path.join(root, 'selfwrite.txt')
+  it('broadcasts fs-change events when an existing file is edited', async () => {
+    const target = path.join(root, 'edited.txt')
     fs.writeFileSync(target, 'v1\n')
-    await new Promise(r => setTimeout(r, 1500)) // let the initial add event settle
-
-    const pending = collectEvents(900)
-    const put = request(app).put('/api/file-content').send({ path: target, content: 'v2\n' })
-    await new Promise(r => setTimeout(r, 150)) // PUT lands inside the collection window
-    expect((await put).status).toBe(200)
+    const pending = collectEvents(8000, ps => sawChange(ps, target))
+    await pending.connected
+    fs.appendFileSync(target, 'v2\n')
     const { payloads } = await pending
-    expect(sawChange(payloads, target)).toBe(false)
+    expect(sawChange(payloads, target)).toBe(true)
+  })
+
+  it('broadcasts fs-change events when a file is deleted', async () => {
+    const pending = collectEvents(8000, ps => sawChange(ps, doomedFile))
+    await pending.connected
+    fs.rmSync(doomedFile)
+    const { payloads } = await pending
+    expect(sawChange(payloads, doomedFile)).toBe(true)
+  })
+
+  it('broadcasts fs-change events when a file is renamed', async () => {
+    const from = path.join(root, 'rename-src.txt')
+    const to = path.join(root, 'rename-dst.txt')
+    fs.writeFileSync(from, 'move me\n')
+    const pending = collectEvents(8000, ps => sawChange(ps, to))
+    await pending.connected
+    fs.renameSync(from, to)
+    const { payloads } = await pending
+    expect(sawChange(payloads, to)).toBe(true)
+  })
+
+  it('does not echo changes made by the API itself', async () => {
+    // selfwrite.txt was created before the watcher started, so no initial event
+    // exists; only the suppressed PUT write could produce one.
+    const pending = collectEvents(900)
+    await pending.connected
+    const res = await request(app).put('/api/file-content').send({ path: selfWriteFile, content: 'v2\n' })
+    expect(res.status).toBe(200)
+    const { payloads } = await pending
+    expect(sawChange(payloads, selfWriteFile)).toBe(false)
   })
 
   it('watches roots added at runtime via POST /api/roots', async () => {
     const pending = collectEvents(8000, ps => sawChange(ps, lateFile))
-    await new Promise(r => setTimeout(r, 300))
+    await pending.connected
     const res = await request(app).post('/api/roots').send({ path: lateRepo })
     expect(res.status).toBe(200)
-    await new Promise(r => setTimeout(r, 500)) // let chokidar start watching the new root
-    fs.writeFileSync(lateFile, 'late\n')
+    await waitForRootWatched(watcher, lateRepo) // subscribed before the write
+    fs.appendFileSync(lateFile, 'appended\n')
     const { payloads } = await pending
     expect(sawChange(payloads, lateFile)).toBe(true)
   }, 12_000)
+
+  it('stops broadcasting after a runtime root is removed', async () => {
+    const removedRepo = path.join(base, 'removed-repo')
+    fs.mkdirSync(removedRepo)
+    const tracked = path.join(removedRepo, 'tracked.txt')
+    fs.writeFileSync(tracked, 'first\n')
+
+    const added = collectEvents(8000, ps => sawChange(ps, tracked))
+    await added.connected
+    expect((await request(app).post('/api/roots').send({ path: removedRepo })).status).toBe(200)
+    await waitForRootWatched(watcher, removedRepo)
+    fs.appendFileSync(tracked, 'second\n')
+    const { payloads: addedPayloads } = await added
+    expect(sawChange(addedPayloads, tracked)).toBe(true)
+
+    expect((await request(app).delete('/api/roots').query({ path: removedRepo })).status).toBe(200)
+    const quiet = collectEvents(900)
+    await quiet.connected
+    fs.appendFileSync(tracked, 'third\n')
+    const { payloads: quietPayloads } = await quiet
+    expect(sawChange(quietPayloads, tracked)).toBe(false)
+  }, 15_000)
+
+  it('watches symlinks as themselves and never their targets', async () => {
+    const outside = path.join(base, 'symlink-target.txt')
+    fs.writeFileSync(outside, 'outside v1\n')
+    const other = path.join(base, 'symlink-other.txt')
+    fs.writeFileSync(other, 'other v1\n')
+    const link = path.join(root, 'watched-link')
+
+    // The link itself is reported when created: it is watched as a file.
+    const created = collectEvents(8000, ps => sawChange(ps, link))
+    await created.connected
+    fs.symlinkSync(outside, link)
+    const { payloads: createdPayloads } = await created
+    expect(sawChange(createdPayloads, link)).toBe(true)
+
+    // Editing the target outside the root must not broadcast anything.
+    const quiet = collectEvents(900)
+    await quiet.connected
+    fs.appendFileSync(outside, 'more\n')
+    const { payloads: quietPayloads } = await quiet
+    expect(sawChange(quietPayloads, outside)).toBe(false)
+
+    // Retargeting the link is reported for the link path itself.
+    const retargeted = collectEvents(8000, ps => sawChange(ps, link))
+    await retargeted.connected
+    fs.rmSync(link)
+    fs.symlinkSync(other, link)
+    const { payloads: retargetedPayloads } = await retargeted
+    expect(sawChange(retargetedPayloads, link)).toBe(true)
+  }, 20_000)
 
   it('ignores changes inside .git and node_modules', async () => {
     const gitFile = path.join(root, '.git', 'HEAD')
@@ -4332,13 +4464,34 @@ describe('file watching & live events', () => {
     fs.mkdirSync(path.dirname(nmFile), { recursive: true })
 
     const pending = collectEvents(1200)
-    await new Promise(r => setTimeout(r, 300))
+    await pending.connected
     fs.writeFileSync(gitFile, 'ref: refs/heads/main\n')
     fs.writeFileSync(nmFile, 'dep\n')
     const { payloads } = await pending
     expect(sawChange(payloads, gitFile)).toBe(false)
     expect(sawChange(payloads, nmFile)).toBe(false)
   })
+
+  it('stops broadcasting after shutdown and resumes after a restart', async () => {
+    const quietTarget = path.join(root, 'shutdown-quiet.txt')
+    await stopFileWatcher()
+    watcher = null
+
+    const quiet = collectEvents(700)
+    await quiet.connected
+    fs.writeFileSync(quietTarget, 'ignored\n')
+    const { payloads: quietPayloads } = await quiet
+    expect(sawChange(quietPayloads, quietTarget)).toBe(false)
+
+    watcher = startFileWatcher([root])
+    if (watcher !== null) await waitForWatcherReady(watcher)
+    const target = path.join(root, 'restart.txt')
+    const pending = collectEvents(8000, ps => sawChange(ps, target))
+    await pending.connected
+    fs.writeFileSync(target, 'back\n')
+    const { payloads } = await pending
+    expect(sawChange(payloads, target)).toBe(true)
+  }, 20_000)
 })
 
 
