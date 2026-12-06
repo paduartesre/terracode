@@ -59,6 +59,9 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/838c9d791cbd0e7c92e858f71ae38f6597416c09"
+    "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/838c9d791cbd0e7c92e858f71ae38f6597416c09",
+    "commander": "^9.5.0",
+    "nanoid": "^6.0.2",
+    "pretty-format": "^30.5.1"
   }
 }
