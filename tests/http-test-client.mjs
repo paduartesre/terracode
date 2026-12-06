@@ -1,31 +1,21 @@
-// Minimal HTTP test client built directly on node:http, replacing supertest.
+// Minimal HTTP test client built on node:http, replacing supertest (which pulls
+// in superagent/formidable: CVE-2026-142211 / CVE-2026-142184).
 //
-// Supertest pulls in superagent and formidable (CVE-2026-142211 /
-// CVE-2026-142184). Only a small slice of its surface is used by this suite:
-// HTTP methods, query parameters, JSON request bodies, custom headers, and the
-// status/headers/body/text response fields. This module implements exactly that
-// slice so the vulnerable transitive dependencies can be dropped entirely.
-//
-// Semantics deliberately mirror supertest where the suite depends on them:
-//   - `body` is the parsed JSON payload (or null when there is no body)
-//   - `text` is the raw response body as a string
-//   - `headers` are lower-cased, matching Node's IncomingMessage headers
-//   - custom Host headers are sent verbatim over the wire, which the terminal
-//     API's loopback guard depends on
-//
-// Unlike supertest the builder is not thenable: chaining must not perform I/O,
-// so a request completes through `.end()`. Every failure mode rejects —
-// connection errors, response-read errors and timeouts all fail the test.
+// Execution semantics mirror supertest so existing suites work unchanged:
+// builders are inert until awaited, .then()/.catch()/.finally(), or .end();
+// the first trigger executes the request exactly once and caches the promise.
+// Targets may be an application object (bound to an ephemeral loopback port by
+// this helper) or an http(s) URL string (sent to the existing server).
+// Custom Host/Origin headers are forwarded verbatim; response fields are
+// status, lower-cased headers, raw text, and a supertest-compatible body.
 
 import http from 'node:http'
+import https from 'node:https'
 
 const DEFAULT_TIMEOUT_MS = 30_000
 
-// Servers started for a suite. Tracked so cleanup can close them and destroy
-// lingering sockets; otherwise a leaked keep-alive socket keeps vitest alive.
 const liveServers = new Set()
 
-/** Starts an app on an ephemeral loopback port. Returns { server, url, port }. */
 export function listenApp(app, host = '127.0.0.1') {
   return new Promise((resolve, reject) => {
     const server = app.listen(0, host)
@@ -38,7 +28,6 @@ export function listenApp(app, host = '127.0.0.1') {
       server.removeListener('error', onError)
       const { port } = server.address()
       liveServers.add(server)
-      // A forgotten close must not keep the event loop alive.
       server.unref?.()
       resolve({ server, url: `http://${host}:${port}`, port })
     }
@@ -47,12 +36,9 @@ export function listenApp(app, host = '127.0.0.1') {
   })
 }
 
-/** Closes one tracked server and destroys any sockets still holding it open. */
 export async function closeServer(server) {
   if (server === null || server === undefined) return
   liveServers.delete(server)
-  // Node keeps the socket pool private; destroy what is reachable so a stalled
-  // keep-alive connection cannot block shutdown.
   for (const socket of server._sockets ?? []) socket.destroy?.()
   await new Promise(resolve => {
     if (!server.listening) return resolve()
@@ -61,16 +47,12 @@ export async function closeServer(server) {
   })
 }
 
-/** Closes every server started through listenApp. Safe to call repeatedly. */
 export async function closeAllServers() {
   const pending = [...liveServers]
   liveServers.clear()
   await Promise.all(pending.map(server => closeServer(server)))
 }
 
-// Flat-object query serialization matching supertest/qs: arrays repeat the key,
-// null/undefined become an empty value. Keys and values are percent-encoded so
-// delimiters inside them stay data and never inject extra parameters.
 function buildQuery(params) {
   if (!params || typeof params !== 'object') return ''
   const parts = []
@@ -89,34 +71,43 @@ function buildQuery(params) {
   return parts.length > 0 ? `?${parts.join('&')}` : ''
 }
 
-// An empty body parses to null (supertest behaviour). A non-JSON or malformed
-// body is returned as the raw string rather than throwing, so assertions on
-// error text keep working.
+// Matches superagent: body is the parsed JSON payload for application/json
+// responses, and an empty object otherwise (empty or non-JSON bodies).
 function parseBody(text, contentType) {
-  if (text === '') return null
+  if (text === '') return {}
   const isJson = typeof contentType === 'string' && contentType.includes('application/json')
-  if (!isJson) return text
+  if (!isJson) return {}
   try {
     return JSON.parse(text)
   } catch {
-    return text
+    return {}
   }
 }
 
+function resolveTarget(target) {
+  if (typeof target === 'string' && /^https?:\/\//i.test(target)) {
+    const url = new URL(target)
+    const isHttps = url.protocol === 'https:'
+    const port = Number(url.port) || (isHttps ? 443 : 80)
+    const prefix = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : ''
+    return { kind: 'url', host: url.hostname, port, isHttps, prefix }
+  }
+  return { kind: 'app', app: target }
+}
+
 class TestRequest {
-  constructor(app, method, path) {
-    this.app = app
+  constructor(target, method, path) {
+    this.target = target
     this.method = method.toUpperCase()
     this.path = path
     this.headers = {}
     this.queryParams = null
     this.payload = undefined
     this.timeoutMs = DEFAULT_TIMEOUT_MS
+    this._promise = null
   }
 
   set(name, value) {
-    // Node lower-cases incoming header names; storing them that way makes a
-    // later .set() of the same header replace rather than duplicate it.
     this.headers[name.toLowerCase()] = String(value)
     return this
   }
@@ -136,62 +127,82 @@ class TestRequest {
     return this
   }
 
-  // Binds the app on an ephemeral loopback port, sends the request, and always
-  // closes the server afterwards.
-  async end() {
-    const { server, port } = await listenApp(this.app)
+  end() {
+    if (this._promise === null) this._promise = this._execute()
+    return this._promise
+  }
+
+  then(resolve, reject) {
+    return this.end().then(resolve, reject)
+  }
+
+  catch(onRejected) {
+    return this.end().catch(onRejected)
+  }
+
+  finally(onFinally) {
+    return this.end().finally(onFinally)
+  }
+
+  async _execute() {
+    const target = resolveTarget(this.target)
+    if (target.kind === 'url') return this._send(target)
+    const { server, port } = await listenApp(target.app)
     try {
-      return await this._send(port)
+      return await this._send({ kind: 'app', host: '127.0.0.1', port })
     } finally {
       await closeServer(server)
     }
   }
 
-  _send(port) {
-    const target = `${this.path}${buildQuery(this.queryParams)}`
+  _send(target) {
+    const query = buildQuery(this.queryParams)
+    const path = `${target.prefix ?? ''}${this.path}${query}`
 
-    // Explicit headers win over the defaults. Host is always set so a test can
-    // present a loopback or foreign host and the server sees it verbatim.
+    // Explicit headers win; Host defaults to the connection target so custom
+    // Host values from security tests reach the server unchanged.
     const headers = { ...this.headers }
-    if (headers.host === undefined) headers.host = `127.0.0.1:${port}`
+    if (headers.host === undefined) {
+      headers.host = target.port === 80 || target.port === 443 ? target.host : `${target.host}:${target.port}`
+    }
 
     let bodyBuffer
     if (this.payload !== undefined) {
       bodyBuffer = Buffer.from(JSON.stringify(this.payload), 'utf-8')
-      // The server's express.json() only parses application/json, so default to
-      // it unless the test chose a content type.
       if (headers['content-type'] === undefined) headers['content-type'] = 'application/json'
       headers['content-length'] = String(bodyBuffer.byteLength)
     }
 
+    const transport = target.isHttps ? https : http
+
     return new Promise((resolve, reject) => {
       let settled = false
-      // The deadline starts before the request is sent, so a server that never
-      // responds fails the test instead of hanging it forever.
-      const timer = setTimeout(
-        () => fail(new Error(`Request timed out after ${this.timeoutMs}ms: ${this.method} ${target}`)),
-        this.timeoutMs,
-      )
+      let req
 
       const fail = err => {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        req.destroy()
-        // Connection and response-read failures must name the request so a
-        // failing test points at the endpoint, not just at a socket error.
+        req?.destroy()
         reject(err.code === undefined || err.requested
           ? err
-          : new Error(`Request failed (${err.code}): ${this.method} ${target}: ${err.message}`))
+          : new Error(`Request failed (${err.code}): ${this.method} ${path}: ${err.message}`))
       }
 
-      const req = http.request(
-        { host: '127.0.0.1', port, method: this.method, path: target, headers },
+      const timer = setTimeout(
+        () => fail(new Error(`Request timed out after ${this.timeoutMs}ms: ${this.method} ${path}`)),
+        this.timeoutMs,
+      )
+
+      req = transport.request(
+        { host: target.host, port: target.port, method: this.method, path, headers },
         res => {
           const chunks = []
           res.on('data', chunk => chunks.push(chunk))
           res.on('error', fail)
-          res.on('aborted', () => fail(new Error(`Response aborted before completion: ${this.method} ${target}`)))
+          res.on('close', () => {
+            if (!settled) fail(new Error(`Response terminated prematurely: ${this.method} ${path}`))
+          })
           res.on('end', () => {
             if (settled) return
             settled = true
@@ -216,15 +227,18 @@ class TestRequest {
 
 const VERBS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'head']
 
-/**
- * Creates a supertest-compatible `request(app)` factory. Each verb returns a
- * chainable builder; `.end()` performs the request and resolves the response.
- */
 export function createRequest() {
   return function request(target) {
     const builder = new TestRequest(target, 'get', '/')
     for (const verb of VERBS) {
-      builder[verb] = path => new TestRequest(target, verb, path)
+      builder[verb] = path => {
+        const next = new TestRequest(target, verb, path)
+        next.headers = { ...builder.headers }
+        next.queryParams = builder.queryParams
+        next.payload = builder.payload
+        next.timeoutMs = builder.timeoutMs
+        return next
+      }
     }
     return builder
   }

@@ -144,7 +144,7 @@ describe('Terraform Integration Tests', () => {
     })
 
     it('GET /api/git/diff should validate path and file parameters', async () => {
-      const res = await request(API_BASE).get('/api/git/diff').query({ path: '/tmp' }).send(: '/tmp' ).end()
+      const res = await request(API_BASE).get('/api/git/diff').query({ path: '/tmp' }).end()
       expect(res.status).toBe(400)
     })
 

@@ -793,17 +793,17 @@ describe('qs query encoding (CVE-2026-110910)', () => {
 
 describe('GET /api/files', () => {
   it('rejects a missing path param with 400', async () => {
-    const res = await request(app).get('/api/files').end()
+    const res = await request(app).get('/api/files')
     expect(res.status).toBe(400)
   })
 
   it('rejects an empty path param with 400', async () => {
-    const res = await request(app).get('/api/files').query({ path: '' }).end()
+    const res = await request(app).get('/api/files').query({ path: '' })
     expect(res.status).toBe(400)
   })
 
   it('lists the root directory', async () => {
-    const res = await request(app).get('/api/files').query({ path: root }).end()
+    const res = await request(app).get('/api/files').query({ path: root })
     expect(res.status).toBe(200)
     const names = res.body.map(e => e.name)
     expect(names).toContain('hello.txt')
@@ -813,46 +813,46 @@ describe('GET /api/files', () => {
   })
 
   it('denies paths outside the root with 403', async () => {
-    const res = await request(app).get('/api/files').query({ path: '/etc' }).end()
+    const res = await request(app).get('/api/files').query({ path: '/etc' })
     expect(res.status).toBe(403)
   })
 
   it('denies traversal with 403', async () => {
-    const res = await request(app).get('/api/files').query({ path: '../../..' }).end()
+    const res = await request(app).get('/api/files').query({ path: '../../..' })
     expect(res.status).toBe(403)
   })
 
   it('returns 404 for a missing path', async () => {
-    const res = await request(app).get('/api/files').query({ path: path.join(root, 'nope') }).end()
+    const res = await request(app).get('/api/files').query({ path: path.join(root, 'nope') })
     expect(res.status).toBe(404)
   })
 })
 
 describe('GET /api/file-content', () => {
   it('reads a text file with mtimeMs', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'hello.txt') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'hello.txt') })
     expect(res.status).toBe(200)
     expect(res.body.content).toBe('hello world\n')
     expect(typeof res.body.mtimeMs).toBe('number')
   })
 
   it('returns 404 for a missing file', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'nope.txt') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'nope.txt') })
     expect(res.status).toBe(404)
   })
 
   it('rejects a directory with 400', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'sub') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'sub') })
     expect(res.status).toBe(400)
   })
 
   it('rejects binary files with 415', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'binary.bin') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'binary.bin') })
     expect(res.status).toBe(415)
   })
 
   it('rejects oversized files with 413', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'big.txt') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'big.txt') })
     expect(res.status).toBe(413)
   })
 })
@@ -860,13 +860,13 @@ describe('GET /api/file-content', () => {
 describe('PUT /api/file-content', () => {
   it('round-trips a save with the current mtime', async () => {
     const p = path.join(root, 'hello.txt')
-    const before = await request(app).get('/api/file-content').query({ path: p }).end()
+    const before = await request(app).get('/api/file-content').query({ path: p })
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'updated world\n', mtimeMs: before.body.mtimeMs }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'updated world\n', mtimeMs: before.body.mtimeMs })
     expect(res.status).toBe(200)
     expect(typeof res.body.mtimeMs).toBe('number')
-    const after = await request(app).get('/api/file-content').query({ path: p }).end()
+    const after = await request(app).get('/api/file-content').query({ path: p })
     expect(after.body.content).toBe('updated world\n')
   })
 
@@ -874,11 +874,11 @@ describe('PUT /api/file-content', () => {
     const p = path.join(root, 'hello.txt')
     const before = fs.readFileSync(p, 'utf-8')
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'a'.repeat(1024 * 1024 + 1) }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'a'.repeat(1024 * 1024 + 1) })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(before)
-    const reopen = await request(app).get('/api/file-content').query({ path: p }).end()
+    const reopen = await request(app).get('/api/file-content').query({ path: p })
     expect(reopen.status).toBe(200)
   })
 
@@ -886,18 +886,18 @@ describe('PUT /api/file-content', () => {
     const p = path.join(root, 'boundary.txt')
     fs.writeFileSync(p, 'seed\n')
     const below = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'a'.repeat(1024 * 1024 - 1) }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'a'.repeat(1024 * 1024 - 1) })
     expect(below.status).toBe(200)
     expect(fs.statSync(p).size).toBe(1024 * 1024 - 1)
 
     const exact = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'a'.repeat(1024 * 1024) }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'a'.repeat(1024 * 1024) })
     expect(exact.status).toBe(200)
     expect(fs.statSync(p).size).toBe(1024 * 1024)
     // A file exactly at the limit can still be reopened by the editor.
-    const reopen = await request(app).get('/api/file-content').query({ path: p }).end()
+    const reopen = await request(app).get('/api/file-content').query({ path: p })
     expect(reopen.status).toBe(200)
     fs.rmSync(p)
   })
@@ -907,16 +907,16 @@ describe('PUT /api/file-content', () => {
     fs.writeFileSync(p, 'seed\n')
     // 524288 two-byte chars = exactly 1048576 bytes: accepted.
     const atLimit = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: '\u00e9'.repeat(524288) }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: '\u00e9'.repeat(524288) })
     expect(atLimit.status).toBe(200)
     expect(fs.statSync(p).size).toBe(1024 * 1024)
 
     // One more two-byte char = 1048578 bytes: rejected, file keeps the previous content.
     const before = fs.readFileSync(p, 'utf-8')
     const over = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: '\u00e9'.repeat(524289) }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: '\u00e9'.repeat(524289) })
     expect(over.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(before)
     fs.rmSync(p)
@@ -924,29 +924,29 @@ describe('PUT /api/file-content', () => {
 
   it('rejects a stale mtime with 409', async () => {
     const p = path.join(root, 'hello.txt')
-    const before = await request(app).get('/api/file-content').query({ path: p }).end()
+    const before = await request(app).get('/api/file-content').query({ path: p })
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'conflict\n', mtimeMs: before.body.mtimeMs - 5000 }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'conflict\n', mtimeMs: before.body.mtimeMs - 5000 })
     expect(res.status).toBe(409)
   })
 
   it('rejects a body without path/content with 400', async () => {
-    const res = await request(app).put('/api/file-content').send({}).end()
+    const res = await request(app).put('/api/file-content').send({})
     expect(res.status).toBe(400)
   })
 
   it('denies writes outside the root with 403', async () => {
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: '/etc/passwd', content: 'x' }).end()
+      .put('/api/file-content')
+      .send({ path: '/etc/passwd', content: 'x' })
     expect(res.status).toBe(403)
   })
 
   it('returns 404 when writing a missing file', async () => {
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: path.join(root, 'ghost.txt'), content: 'x' }).end()
+      .put('/api/file-content')
+      .send({ path: path.join(root, 'ghost.txt'), content: 'x' })
     expect(res.status).toBe(404)
   })
 
@@ -954,8 +954,8 @@ describe('PUT /api/file-content', () => {
     const p = path.join(root, 'atomic.txt')
     fs.writeFileSync(p, 'original\n')
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: p, content: 'rewritten\n' }).end()
+      .put('/api/file-content')
+      .send({ path: p, content: 'rewritten\n' })
     expect(res.status).toBe(200)
     expect(fs.readFileSync(p, 'utf-8')).toBe('rewritten\n')
     const leftovers = fs.readdirSync(root).filter(n => n.includes('.tmp-'))
@@ -966,7 +966,7 @@ describe('PUT /api/file-content', () => {
     const p = path.join(root, 'atomic-mode.txt')
     fs.writeFileSync(p, 'v1\n')
     fs.chmodSync(p, 0o640)
-    const res = await request(app).put('/api/file-content').send({ path: p, content: 'v2\n' }).end()
+    const res = await request(app).put('/api/file-content').send({ path: p, content: 'v2\n' })
     expect(res.status).toBe(200)
     expect(fs.statSync(p).mode & 0o777).toBe(0o640)
   })
@@ -978,7 +978,7 @@ describe('PUT /api/file-content', () => {
     fs.writeFileSync(p, 'keep me\n')
     fs.chmodSync(dir, 0o555) // no write permission -> temp file creation fails
     try {
-      const res = await request(app).put('/api/file-content').send({ path: p, content: 'x\n' }).end()
+      const res = await request(app).put('/api/file-content').send({ path: p, content: 'x\n' })
       expect(res.status).toBe(500)
       expect(fs.readFileSync(p, 'utf-8')).toBe('keep me\n')
       expect(fs.readdirSync(dir)).toEqual(['locked.txt'])
@@ -990,18 +990,18 @@ describe('PUT /api/file-content', () => {
 
 describe('GET /api/search', () => {
   it('rejects an empty query with 400', async () => {
-    const res = await request(app).get('/api/search').query({ q: '' }).end()
+    const res = await request(app).get('/api/search').query({ q: '' })
     expect(res.status).toBe(400)
   })
 
   it('finds files by name', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'hello', path: root }).end()
+    const res = await request(app).get('/api/search').query({ q: 'hello', path: root })
     expect(res.status).toBe(200)
     expect(res.body.some(r => r.name === 'hello.txt' && !r.isDirectory)).toBe(true)
   })
 
   it('finds files by content with line numbers', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'zebra42', path: root }).end()
+    const res = await request(app).get('/api/search').query({ q: 'zebra42', path: root })
     expect(res.status).toBe(200)
     const hit = res.body.find(r => r.name === 'tokenfile.txt')
     expect(hit).toBeDefined()
@@ -1009,7 +1009,7 @@ describe('GET /api/search', () => {
   })
 
   it('finds directories by name', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'sub', path: root }).end()
+    const res = await request(app).get('/api/search').query({ q: 'sub', path: root })
     expect(res.status).toBe(200)
     expect(res.body.some(r => r.name === 'sub' && r.isDirectory)).toBe(true)
   })
@@ -1027,7 +1027,7 @@ describe('GET /api/search (regex/case/ext filters)', () => {
   })
 
   it('matches case-insensitively by default', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir }).end()
+    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir })
     expect(res.status).toBe(200)
     const names = res.body.filter(r => !r.isDirectory).map(r => r.name)
     expect(names).toContain('alpha.ts')
@@ -1036,34 +1036,34 @@ describe('GET /api/search (regex/case/ext filters)', () => {
   })
 
   it('honors the case filter', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'FOO', path: sdir, case: '1' }).end()
+    const res = await request(app).get('/api/search').query({ q: 'FOO', path: sdir, case: '1' })
     expect(res.status).toBe(200)
     const hit = res.body.find(r => r.name === 'alpha.ts')
     expect(hit.matches.map(m => m.line)).toEqual([3])
   })
 
   it('supports regex matching', async () => {
-    const res = await request(app).get('/api/search').query({ q: '^const ', path: sdir, regex: '1' }).end()
+    const res = await request(app).get('/api/search').query({ q: '^const ', path: sdir, regex: '1' })
     expect(res.status).toBe(200)
     const hit = res.body.find(r => r.name === 'alpha.ts')
     expect(hit.matches[0].line).toBe(1)
   })
 
   it('rejects an invalid regex with 400', async () => {
-    const res = await request(app).get('/api/search').query({ q: '[unclosed', path: sdir, regex: '1' }).end()
+    const res = await request(app).get('/api/search').query({ q: '[unclosed', path: sdir, regex: '1' })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('Invalid regular expression')
   })
 
   it('filters by extension and skips directory results', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir, ext: 'ts' }).end()
+    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir, ext: 'ts' })
     expect(res.status).toBe(200)
     expect(res.body.every(r => !r.isDirectory)).toBe(true)
     expect(res.body.map(r => r.name)).toEqual(['alpha.ts'])
   })
 
   it('includes mtimeMs on file results', async () => {
-    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir, ext: 'ts' }).end()
+    const res = await request(app).get('/api/search').query({ q: 'foo', path: sdir, ext: 'ts' })
     expect(res.status).toBe(200)
     expect(typeof res.body[0].mtimeMs).toBe('number')
   })
@@ -1084,7 +1084,7 @@ describe('POST /api/replace', () => {
 
   it('replaces literal matches case-insensitively by default', async () => {
     const p = mkFile('lit.txt', 'foo FOO foo\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'foo', replacement: 'bar' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'foo', replacement: 'bar' })
     expect(res.status).toBe(200)
     expect(res.body.replaced).toBe(3)
     expect(fs.readFileSync(p, 'utf-8')).toBe('bar bar bar\n')
@@ -1093,7 +1093,7 @@ describe('POST /api/replace', () => {
   it('refuses a replacement that grows the file over the read limit', async () => {
     const original = 'a'.repeat(600 * 1024)
     const p = mkFile('grow.txt', original)
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'aa' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'aa' })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(original)
   })
@@ -1101,14 +1101,14 @@ describe('POST /api/replace', () => {
   it('accepts a replacement that lands just below and exactly at the limit', async () => {
     // Doubling 524287 chars = 1048574 bytes: under the limit.
     const pBelow = mkFile('grow-below.txt', 'a'.repeat(524287))
-    const below = await request(app).post('/api/replace').send({ path: pBelow, find: 'a', replacement: 'aa' }).end()
+    const below = await request(app).post('/api/replace').send({ path: pBelow, find: 'a', replacement: 'aa' })
     expect(below.status).toBe(200)
     expect(below.body.replaced).toBe(524287)
     expect(fs.statSync(pBelow).size).toBe(1048574)
 
     // Doubling 524288 chars = exactly 1048576 bytes: at the limit.
     const pExact = mkFile('grow-exact.txt', 'a'.repeat(524288))
-    const exact = await request(app).post('/api/replace').send({ path: pExact, find: 'a', replacement: 'aa' }).end()
+    const exact = await request(app).post('/api/replace').send({ path: pExact, find: 'a', replacement: 'aa' })
     expect(exact.status).toBe(200)
     expect(fs.statSync(pExact).size).toBe(1024 * 1024)
   })
@@ -1117,7 +1117,7 @@ describe('POST /api/replace', () => {
     // 'b' + doubled 524288 chars = 1048577 bytes: one over.
     const original = 'b' + 'a'.repeat(524288)
     const p = mkFile('grow-over.txt', original)
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'aa' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'aa' })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(original)
   })
@@ -1126,8 +1126,8 @@ describe('POST /api/replace', () => {
     // Each of 524288 matches becomes a two-byte char = exactly the limit.
     const pExact = mkFile('grow-mb-exact.txt', 'a'.repeat(524288))
     const exact = await request(app)
-      .post('/api/replace').end()
-      .send({ path: pExact, find: 'a', replacement: '\u00e9' }).end()
+      .post('/api/replace')
+      .send({ path: pExact, find: 'a', replacement: '\u00e9' })
     expect(exact.status).toBe(200)
     expect(fs.statSync(pExact).size).toBe(1024 * 1024)
 
@@ -1135,8 +1135,8 @@ describe('POST /api/replace', () => {
     const original = 'a'.repeat(524289)
     const pOver = mkFile('grow-mb-over.txt', original)
     const over = await request(app)
-      .post('/api/replace').end()
-      .send({ path: pOver, find: 'a', replacement: '\u00e9' }).end()
+      .post('/api/replace')
+      .send({ path: pOver, find: 'a', replacement: '\u00e9' })
     expect(over.status).toBe(413)
     expect(fs.readFileSync(pOver, 'utf-8')).toBe(original)
   })
@@ -1148,8 +1148,8 @@ describe('POST /api/replace', () => {
     const original = 'a'.repeat(600 * 1024)
     const p = mkFile('grow-huge.txt', original)
     const res = await request(app)
-      .post('/api/replace').end()
-      .send({ path: p, find: 'a', replacement: 'x'.repeat(200_000) }).end()
+      .post('/api/replace')
+      .send({ path: p, find: 'a', replacement: 'x'.repeat(200_000) })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(original)
   })
@@ -1158,7 +1158,7 @@ describe('POST /api/replace', () => {
     // $& expands per match and its output must respect the same limit.
     const original = 'a'.repeat(600 * 1024)
     const p = mkFile('grow-dollar.txt', original)
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: '$&$&' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: '$&$&' })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(original)
   })
@@ -1169,7 +1169,7 @@ describe('POST /api/replace', () => {
     const expected = original.split('a').join(replacement)
     expect(Buffer.byteLength(expected, 'utf-8')).toBe(720002)
     const p = mkFile('surrogate-boundaries.txt', original)
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement, caseSensitive: true }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement, caseSensitive: true })
     expect(res.status).toBe(200)
     expect(fs.readFileSync(p, 'utf-8')).toBe(Buffer.from(expected, 'utf-8').toString('utf-8'))
   })
@@ -1179,7 +1179,7 @@ describe('POST /api/replace', () => {
     const p = mkFile('literal-dollar-huge.txt', original)
     const res = await request(app).post('/api/replace').send({
       path: p, find: 'a', replacement: '$' + 'x'.repeat(60000), caseSensitive: true
-    }).end()
+    })
     expect(res.status).toBe(413)
     expect(fs.readFileSync(p, 'utf-8')).toBe(original)
   })
@@ -1188,7 +1188,7 @@ describe('POST /api/replace', () => {
     const original = 'a'.repeat(50000)
     for (const [name, replacement] of [['prefix', '$`'], ['suffix', "$'"]]) {
       const p = mkFile(`grow-${name}.txt`, original)
-      const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement, regex: true }).end()
+      const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement, regex: true })
       expect(res.status).toBe(413)
       expect(fs.readFileSync(p, 'utf-8')).toBe(original)
     }
@@ -1200,14 +1200,14 @@ describe('POST /api/replace', () => {
     const expected = below.replace(/a/g, replacement)
     expect(Buffer.byteLength(expected)).toBeLessThanOrEqual(1024 * 1024)
     const belowPath = mkFile('prefix-below.txt', below)
-    const ok = await request(app).post('/api/replace').send({ path: belowPath, find: 'a', replacement, regex: true }).end()
+    const ok = await request(app).post('/api/replace').send({ path: belowPath, find: 'a', replacement, regex: true })
     expect(ok.status).toBe(200)
     expect(fs.readFileSync(belowPath, 'utf-8')).toBe(expected)
 
     const above = 'a'.repeat(1449)
     expect(Buffer.byteLength(above.replace(/a/g, replacement))).toBeGreaterThan(1024 * 1024)
     const abovePath = mkFile('prefix-above.txt', above)
-    const rejected = await request(app).post('/api/replace').send({ path: abovePath, find: 'a', replacement, regex: true }).end()
+    const rejected = await request(app).post('/api/replace').send({ path: abovePath, find: 'a', replacement, regex: true })
     expect(rejected.status).toBe(413)
     expect(fs.readFileSync(abovePath, 'utf-8')).toBe(above)
   })
@@ -1217,7 +1217,7 @@ describe('POST /api/replace', () => {
     const p = mkFile('empty-captures.txt', original)
     const res = await request(app).post('/api/replace').send({
       path: p, find: '()(a|b)', replacement: '$1'.repeat(30000), regex: true
-    }).end()
+    })
     expect(res.status).toBe(200)
     expect(res.body.replaced).toBe(30000)
     expect(fs.readFileSync(p, 'utf-8')).toBe('')
@@ -1252,7 +1252,7 @@ describe('POST /api/replace', () => {
         matches = c.text.match(pattern)?.length ?? 0
       }
       const p = mkFile(`replace-semantics-${index}.txt`, c.text)
-      const res = await request(app).post('/api/replace').send({ path: p, ...c }).end()
+      const res = await request(app).post('/api/replace').send({ path: p, ...c })
       expect(res.status).toBe(200)
       expect(res.body.replaced).toBe(expected === c.text ? 0 : matches)
       // File writes encode lone UTF-16 surrogates as replacement characters.
@@ -1262,7 +1262,7 @@ describe('POST /api/replace', () => {
 
   it('replaces case-sensitively when requested', async () => {
     const p = mkFile('cs.txt', 'foo FOO foo\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'FOO', replacement: 'baz', caseSensitive: true }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'FOO', replacement: 'baz', caseSensitive: true })
     expect(res.status).toBe(200)
     expect(res.body.replaced).toBe(1)
     expect(fs.readFileSync(p, 'utf-8')).toBe('foo baz foo\n')
@@ -1270,7 +1270,7 @@ describe('POST /api/replace', () => {
 
   it('supports regex with backreferences', async () => {
     const p = mkFile('re.txt', 'a=1 b=2 c=3\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: '(\\w+)=(\\d+)', replacement: '$2 $1', regex: true }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: '(\\w+)=(\\d+)', replacement: '$2 $1', regex: true })
     expect(res.status).toBe(200)
     expect(res.body.replaced).toBe(3)
     expect(fs.readFileSync(p, 'utf-8')).toBe('1 a 2 b 3 c\n')
@@ -1278,7 +1278,7 @@ describe('POST /api/replace', () => {
 
   it('reports replaced:0 when nothing matches and leaves the file untouched', async () => {
     const p = mkFile('none.txt', 'hello\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'zzz', replacement: 'x' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'zzz', replacement: 'x' })
     expect(res.status).toBe(200)
     expect(res.body.replaced).toBe(0)
     expect(fs.readFileSync(p, 'utf-8')).toBe('hello\n')
@@ -1286,35 +1286,35 @@ describe('POST /api/replace', () => {
 
   it('rejects a stale mtime with 409', async () => {
     const p = mkFile('conflict.txt', 'foo\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'foo', replacement: 'bar', mtimeMs: Date.now() - 60_000 }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'foo', replacement: 'bar', mtimeMs: Date.now() - 60_000 })
     expect(res.status).toBe(409)
   })
 
   it('rejects an invalid regex with 400', async () => {
     const p = mkFile('badre.txt', 'x\n')
-    const res = await request(app).post('/api/replace').send({ path: p, find: '[unclosed', replacement: 'y', regex: true }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: '[unclosed', replacement: 'y', regex: true })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('Invalid regular expression')
   })
 
   it('rejects a missing find with 400', async () => {
-    const res = await request(app).post('/api/replace').send({ path: path.join(rdir, 'x.txt'), replacement: 'y' }).end()
+    const res = await request(app).post('/api/replace').send({ path: path.join(rdir, 'x.txt'), replacement: 'y' })
     expect(res.status).toBe(400)
   })
 
   it('denies writes outside the root with 403', async () => {
-    const res = await request(app).post('/api/replace').send({ path: '/etc/passwd', find: 'a', replacement: 'b' }).end()
+    const res = await request(app).post('/api/replace').send({ path: '/etc/passwd', find: 'a', replacement: 'b' })
     expect(res.status).toBe(403)
   })
 
   it('returns 415 for a binary file', async () => {
     const p = mkFile('bin.dat', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
-    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'b' }).end()
+    const res = await request(app).post('/api/replace').send({ path: p, find: 'a', replacement: 'b' })
     expect(res.status).toBe(415)
   })
 
   it('returns 404 for a missing file', async () => {
-    const res = await request(app).post('/api/replace').send({ path: path.join(rdir, 'ghost.txt'), find: 'a', replacement: 'b' }).end()
+    const res = await request(app).post('/api/replace').send({ path: path.join(rdir, 'ghost.txt'), find: 'a', replacement: 'b' })
     expect(res.status).toBe(404)
   })
 })
@@ -1322,26 +1322,26 @@ describe('POST /api/replace', () => {
 describe('CORS', () => {
   it('allows the Vite dev origin', async () => {
     const res = await request(app)
-      .get('/api/files').end()
-      .query({ path: root }).end()
-      .set('Origin', 'http://localhost:5173').end()
+      .get('/api/files')
+      .query({ path: root })
+      .set('Origin', 'http://localhost:5173')
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173')
   })
 
   it('sends no CORS header for a foreign origin', async () => {
     const res = await request(app)
-      .get('/api/files').end()
-      .query({ path: root }).end()
-      .set('Origin', 'http://evil.example').end()
+      .get('/api/files')
+      .query({ path: root })
+      .set('Origin', 'http://evil.example')
     expect(res.headers['access-control-allow-origin']).toBeUndefined()
   })
 
   it('answers the PUT preflight for an allowed origin', async () => {
     const res = await request(app)
-      .options('/api/file-content').end()
-      .set('Origin', 'http://localhost:5173').end()
-      .set('Access-Control-Request-Method', 'PUT').end()
-      .set('Access-Control-Request-Headers', 'content-type').end()
+      .options('/api/file-content')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'PUT')
+      .set('Access-Control-Request-Headers', 'content-type')
     expect(res.status).toBe(204)
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173')
     expect(res.headers['access-control-allow-methods']).toContain('PUT')
@@ -1350,32 +1350,32 @@ describe('CORS', () => {
 
 describe('symlink escape (F1)', () => {
   it('blocks an absolute symlink pointing outside the root', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'link-etc') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'link-etc') })
     expect(res.status).toBe(403)
     expect(JSON.stringify(res.body)).not.toContain('hostname')
   })
 
   it('blocks a relative symlink escaping the root', async () => {
-    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'link-out') }).end()
+    const res = await request(app).get('/api/file-content').query({ path: path.join(root, 'link-out') })
     expect(res.status).toBe(403)
     expect(JSON.stringify(res.body)).not.toContain('OUTSIDE SECRET')
   })
 
   it('blocks listing a symlinked directory that escapes the root', async () => {
-    const res = await request(app).get('/api/files').query({ path: path.join(root, 'link-dir') }).end()
+    const res = await request(app).get('/api/files').query({ path: path.join(root, 'link-dir') })
     expect(res.status).toBe(403)
   })
 
   it('blocks writing through a symlink to an outside file', async () => {
     const res = await request(app)
-      .put('/api/file-content').end()
-      .send({ path: path.join(root, 'link-out'), content: 'PWNED\n' }).end()
+      .put('/api/file-content')
+      .send({ path: path.join(root, 'link-out'), content: 'PWNED\n' })
     expect(res.status).toBe(403)
     expect(fs.readFileSync(path.join(base, 'outside.txt'), 'utf-8')).toBe('OUTSIDE SECRET\n')
   })
 
   it('blocks deleting through a symlink to an outside file', async () => {
-    const res = await request(app).delete('/api/files').query({ path: path.join(root, 'link-out') }).end()
+    const res = await request(app).delete('/api/files').query({ path: path.join(root, 'link-out') })
     expect(res.status).toBe(403)
     expect(fs.readFileSync(path.join(base, 'outside.txt'), 'utf-8')).toBe('OUTSIDE SECRET\n')
   })
@@ -1384,7 +1384,7 @@ describe('symlink escape (F1)', () => {
 describe('POST /api/files (create)', () => {
   it('creates a file with content', async () => {
     const p = path.join(root, 'created.txt')
-    const res = await request(app).post('/api/files').send({ path: p, type: 'file', content: 'new\n' }).end()
+    const res = await request(app).post('/api/files').send({ path: p, type: 'file', content: 'new\n' })
     expect(res.status).toBe(200)
     expect(res.body.isDirectory).toBe(false)
     expect(fs.readFileSync(p, 'utf-8')).toBe('new\n')
@@ -1392,7 +1392,7 @@ describe('POST /api/files (create)', () => {
 
   it('creates a directory', async () => {
     const p = path.join(root, 'created-dir')
-    const res = await request(app).post('/api/files').send({ path: p, type: 'directory' }).end()
+    const res = await request(app).post('/api/files').send({ path: p, type: 'directory' })
     expect(res.status).toBe(200)
     expect(res.body.isDirectory).toBe(true)
     expect(fs.statSync(p).isDirectory()).toBe(true)
@@ -1400,53 +1400,53 @@ describe('POST /api/files (create)', () => {
 
   it('rejects an existing target with 409', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(root, 'hello.txt'), type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: path.join(root, 'hello.txt'), type: 'file' })
     expect(res.status).toBe(409)
   })
 
   it('rejects a missing or invalid body with 400', async () => {
-    const res = await request(app).post('/api/files').send({ type: 'file' }).end()
+    const res = await request(app).post('/api/files').send({ type: 'file' })
     expect(res.status).toBe(400)
     const badType = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(root, 'x.txt'), type: 'symlink' }).end()
+      .post('/api/files')
+      .send({ path: path.join(root, 'x.txt'), type: 'symlink' })
     expect(badType.status).toBe(400)
   })
 
   it('denies creation outside the root with 403', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(base, 'evil.txt'), type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: path.join(base, 'evil.txt'), type: 'file' })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'evil.txt'))).toBe(false)
   })
 
   it('denies creation via traversal with 403', async () => {
-    const res = await request(app).post('/api/files').send({ path: '../escape.txt', type: 'file' }).end()
+    const res = await request(app).post('/api/files').send({ path: '../escape.txt', type: 'file' })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'escape.txt'))).toBe(false)
   })
 
   it('denies creation through a symlinked parent with 403', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(root, 'link-dir', 'evil.txt'), type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: path.join(root, 'link-dir', 'evil.txt'), type: 'file' })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'evil.txt'))).toBe(false)
   })
 
   it('denies an absolute target outside the root with 403', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: '/etc/hostname-evil', type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: '/etc/hostname-evil', type: 'file' })
     expect(res.status).toBe(403)
   })
 
   it('rejects content larger than the size limit with 413 and creates nothing', async () => {
     const p = path.join(root, 'huge.txt')
     const res = await request(app)
-      .post('/api/files').end()
+      .post('/api/files')
       .send({ path: p, type: 'file', content: 'a'.repeat(1_200_000) }) // > 1 MB limit
     expect(res.status).toBe(413)
     expect(fs.existsSync(p)).toBe(false)
@@ -1455,16 +1455,16 @@ describe('POST /api/files (create)', () => {
   it('creates a file exactly at the limit and rejects one byte over', async () => {
     const exact = path.join(root, 'boundary-create.txt')
     const ok = await request(app)
-      .post('/api/files').end()
-      .send({ path: exact, type: 'file', content: 'a'.repeat(1024 * 1024) }).end()
+      .post('/api/files')
+      .send({ path: exact, type: 'file', content: 'a'.repeat(1024 * 1024) })
     expect(ok.status).toBe(200)
     expect(fs.statSync(exact).size).toBe(1024 * 1024)
     fs.rmSync(exact)
 
     const over = path.join(root, 'boundary-create-over.txt')
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: over, type: 'file', content: 'a'.repeat(1024 * 1024 + 1) }).end()
+      .post('/api/files')
+      .send({ path: over, type: 'file', content: 'a'.repeat(1024 * 1024 + 1) })
     expect(res.status).toBe(413)
     // A rejected creation must not leave a file behind.
     expect(fs.existsSync(over)).toBe(false)
@@ -1474,15 +1474,15 @@ describe('POST /api/files (create)', () => {
     const p = path.join(root, 'multibyte-create.txt')
     // 524289 two-byte chars = 1048578 bytes > limit: rejected, nothing created.
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: p, type: 'file', content: '\u00e9'.repeat(524289) }).end()
+      .post('/api/files')
+      .send({ path: p, type: 'file', content: '\u00e9'.repeat(524289) })
     expect(res.status).toBe(413)
     expect(fs.existsSync(p)).toBe(false)
 
     // 524288 two-byte chars = exactly the limit in bytes: created.
     const ok = await request(app)
-      .post('/api/files').end()
-      .send({ path: p, type: 'file', content: '\u00e9'.repeat(524288) }).end()
+      .post('/api/files')
+      .send({ path: p, type: 'file', content: '\u00e9'.repeat(524288) })
     expect(ok.status).toBe(200)
     expect(fs.statSync(p).size).toBe(1024 * 1024)
     fs.rmSync(p)
@@ -1490,8 +1490,8 @@ describe('POST /api/files (create)', () => {
 
   it('returns 404 when the parent directory does not exist', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(root, 'nope', 'x.txt'), type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: path.join(root, 'nope', 'x.txt'), type: 'file' })
     expect(res.status).toBe(404)
     expect(fs.existsSync(path.join(root, 'nope'))).toBe(false)
   })
@@ -1502,8 +1502,8 @@ describe('POST /api/files (create)', () => {
     const link = path.join(root, 'link-conflict')
     fs.symlinkSync('link-target.txt', link)
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: link, type: 'file', content: 'overwrite\n' }).end()
+      .post('/api/files')
+      .send({ path: link, type: 'file', content: 'overwrite\n' })
     expect(res.status).toBe(409)
     // Without the lstat check, writeFileSync would follow the link and clobber its target.
     expect(fs.readFileSync(target, 'utf-8')).toBe('precious\n')
@@ -1511,8 +1511,8 @@ describe('POST /api/files (create)', () => {
 
   it('denies creation at a symlink that points outside the root with 403', async () => {
     const res = await request(app)
-      .post('/api/files').end()
-      .send({ path: path.join(root, 'link-out'), type: 'file' }).end()
+      .post('/api/files')
+      .send({ path: path.join(root, 'link-out'), type: 'file' })
     expect(res.status).toBe(403)
     expect(fs.readFileSync(path.join(base, 'outside.txt'), 'utf-8')).toBe('OUTSIDE SECRET\n')
   })
@@ -1523,7 +1523,7 @@ describe('POST /api/rename', () => {
     const from = path.join(root, 'rename-me.txt')
     fs.writeFileSync(from, 'x\n')
     const to = path.join(root, 'renamed.txt')
-    const res = await request(app).post('/api/rename').send({ from, to }).end()
+    const res = await request(app).post('/api/rename').send({ from, to })
     expect(res.status).toBe(200)
     expect(fs.existsSync(from)).toBe(false)
     expect(fs.readFileSync(to, 'utf-8')).toBe('x\n')
@@ -1533,37 +1533,37 @@ describe('POST /api/rename', () => {
     const from = path.join(root, 'move-me.txt')
     fs.writeFileSync(from, 'y\n')
     const to = path.join(root, 'sub', 'moved.txt')
-    const res = await request(app).post('/api/rename').send({ from, to }).end()
+    const res = await request(app).post('/api/rename').send({ from, to })
     expect(res.status).toBe(200)
     expect(fs.readFileSync(to, 'utf-8')).toBe('y\n')
   })
 
   it('rejects an existing destination with 409', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(root, 'hello.txt'), to: path.join(root, 'tokenfile.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(root, 'hello.txt'), to: path.join(root, 'tokenfile.txt') })
     expect(res.status).toBe(409)
   })
 
   it('denies renaming outside the root with 403', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(root, 'hello.txt'), to: path.join(base, 'stolen.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(root, 'hello.txt'), to: path.join(base, 'stolen.txt') })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'stolen.txt'))).toBe(false)
   })
 
   it('returns 404 for a missing source', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(root, 'ghost.txt'), to: path.join(root, 'ghost2.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(root, 'ghost.txt'), to: path.join(root, 'ghost2.txt') })
     expect(res.status).toBe(404)
   })
 
   it('rejects renaming a directory into its own subtree with 400', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(root, 'sub'), to: path.join(root, 'sub', 'inner') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(root, 'sub'), to: path.join(root, 'sub', 'inner') })
     expect(res.status).toBe(400)
   })
 
@@ -1572,7 +1572,7 @@ describe('POST /api/rename', () => {
     fs.mkdirSync(from)
     fs.writeFileSync(path.join(from, 'child.txt'), 'c\n')
     const to = path.join(root, 'dir-b')
-    const res = await request(app).post('/api/rename').send({ from, to }).end()
+    const res = await request(app).post('/api/rename').send({ from, to })
     expect(res.status).toBe(200)
     expect(res.body.isDirectory).toBe(true)
     expect(fs.existsSync(from)).toBe(false)
@@ -1581,22 +1581,22 @@ describe('POST /api/rename', () => {
 
   it('denies a source outside the root with 403', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(base, 'outside.txt'), to: path.join(root, 'stolen2.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(base, 'outside.txt'), to: path.join(root, 'stolen2.txt') })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'outside.txt'))).toBe(true)
     expect(fs.existsSync(path.join(root, 'stolen2.txt'))).toBe(false)
   })
 
   it('rejects a body missing from/to with 400', async () => {
-    const res = await request(app).post('/api/rename').send({ to: path.join(root, 'x.txt') }).end()
+    const res = await request(app).post('/api/rename').send({ to: path.join(root, 'x.txt') })
     expect(res.status).toBe(400)
   })
 
   it('denies a destination through a symlinked parent with 403', async () => {
     const res = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(root, 'hello.txt'), to: path.join(root, 'link-dir', 'evil2.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(root, 'hello.txt'), to: path.join(root, 'link-dir', 'evil2.txt') })
     expect(res.status).toBe(403)
     expect(fs.existsSync(path.join(base, 'evil2.txt'))).toBe(false)
   })
@@ -1606,7 +1606,7 @@ describe('DELETE /api/files', () => {
   it('deletes a file', async () => {
     const p = path.join(root, 'doomed.txt')
     fs.writeFileSync(p, 'bye\n')
-    const res = await request(app).delete('/api/files').query({ path: p }).end()
+    const res = await request(app).delete('/api/files').query({ path: p })
     expect(res.status).toBe(200)
     expect(fs.existsSync(p)).toBe(false)
   })
@@ -1615,30 +1615,30 @@ describe('DELETE /api/files', () => {
     const dir = path.join(root, 'doomed-dir')
     fs.mkdirSync(path.join(dir, 'inner'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'inner', 'f.txt'), 'x\n')
-    const res = await request(app).delete('/api/files').query({ path: dir }).end()
+    const res = await request(app).delete('/api/files').query({ path: dir })
     expect(res.status).toBe(200)
     expect(fs.existsSync(dir)).toBe(false)
   })
 
   it('refuses to delete the allowed root with 403', async () => {
-    const res = await request(app).delete('/api/files').query({ path: root }).end()
+    const res = await request(app).delete('/api/files').query({ path: root })
     expect(res.status).toBe(403)
     expect(fs.existsSync(root)).toBe(true)
   })
 
   it('denies deletion outside the root with 403', async () => {
-    const res = await request(app).delete('/api/files').query({ path: base }).end()
+    const res = await request(app).delete('/api/files').query({ path: base })
     expect(res.status).toBe(403)
     expect(fs.existsSync(base)).toBe(true)
   })
 
   it('returns 404 for a missing path', async () => {
-    const res = await request(app).delete('/api/files').query({ path: path.join(root, 'ghost.txt') }).end()
+    const res = await request(app).delete('/api/files').query({ path: path.join(root, 'ghost.txt') })
     expect(res.status).toBe(404)
   })
 
   it('rejects a missing path param with 400', async () => {
-    const res = await request(app).delete('/api/files').end()
+    const res = await request(app).delete('/api/files')
     expect(res.status).toBe(400)
   })
 
@@ -1647,7 +1647,7 @@ describe('DELETE /api/files', () => {
     fs.mkdirSync(dir)
     const p = path.join(dir, 'f.txt')
     fs.writeFileSync(p, 'x\n')
-    const res = await request(app).delete('/api/files').query({ path: p }).end()
+    const res = await request(app).delete('/api/files').query({ path: p })
     expect(res.status).toBe(200)
     expect(fs.existsSync(p)).toBe(false)
     expect(fs.statSync(dir).isDirectory()).toBe(true)
@@ -1659,46 +1659,46 @@ describe('POST /api/tf/run', () => {
   const tfDir = (name) => path.join(root, 'tf', name)
 
   it('rejects a missing command with 400', async () => {
-    const res = await request(app).post('/api/tf/run').send({ path: tfDir('plan') }).end()
+    const res = await request(app).post('/api/tf/run').send({ path: tfDir('plan') })
     expect(res.status).toBe(400)
   })
 
   it('rejects an unknown command (destroy is not whitelisted) with 400', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'destroy', path: tfDir('plan') }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'destroy', path: tfDir('plan') })
     expect(res.status).toBe(400)
   })
 
   it('rejects a prototype-polluting command name with 400', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'constructor', path: tfDir('plan') }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'constructor', path: tfDir('plan') })
     expect(res.status).toBe(400)
   })
 
   it('rejects a missing path with 400', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan' }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan' })
     expect(res.status).toBe(400)
   })
 
   it('denies paths outside the root with 403', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: '/etc' }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: '/etc' })
     expect(res.status).toBe(403)
   })
 
   it('denies running through a symlink escaping the root with 403', async () => {
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'plan', path: path.join(root, 'link-dir') }).end()
+      .post('/api/tf/run')
+      .send({ command: 'plan', path: path.join(root, 'link-dir') })
     expect(res.status).toBe(403)
   })
 
   it('returns 404 for a missing directory', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: path.join(root, 'nope') }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: path.join(root, 'nope') })
     expect(res.status).toBe(404)
   })
 
   it('rejects a file (not directory) with 400', async () => {
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'plan', path: path.join(root, 'hello.txt') }).end()
+      .post('/api/tf/run')
+      .send({ command: 'plan', path: path.join(root, 'hello.txt') })
     expect(res.status).toBe(400)
   })
 
@@ -1708,7 +1708,7 @@ describe('POST /api/tf/run', () => {
     fs.mkdirSync(path.join(dir, 'sub'))
     fs.writeFileSync(path.join(dir, 'sub', 'clean.tf'), 'output "ok" {}\n')
 
-    const res = await request(app).post('/api/tf/run').send({ command: 'fmt', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'fmt', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.command).toBe('fmt')
     expect(res.body.changedFiles).toHaveLength(1)
@@ -1721,7 +1721,7 @@ describe('POST /api/tf/run', () => {
 
   it('fmt reports no changes when everything is already formatted', async () => {
     const dir = tfDir('fmt')
-    const res = await request(app).post('/api/tf/run').send({ command: 'fmt', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'fmt', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.changedFiles).toHaveLength(0)
   })
@@ -1729,7 +1729,7 @@ describe('POST /api/tf/run', () => {
   it('validate reports a valid configuration', async () => {
     const dir = tfDir('valid')
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "ok" "fine" {}\n')
-    const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     // Colored output is returned verbatim; the phrase reads cleanly stripped.
@@ -1740,7 +1740,7 @@ describe('POST /api/tf/run', () => {
   it('validate reports a failing exit code and error output for an invalid configuration', async () => {
     const dir = tfDir('invalid')
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "bad" "x" {\n  value = INVALID\n}\n')
-    const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(1)
     expect(res.body.output).toContain('Invalid reference')
@@ -1749,7 +1749,7 @@ describe('POST /api/tf/run', () => {
   it('plan returns output and exit code', async () => {
     const dir = tfDir('plan')
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "p" "q" {}\n')
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(res.body.timedOut).toBe(false)
@@ -1776,7 +1776,7 @@ describe('POST /api/tf/run', () => {
     const plan = request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).then(r => r)
     await waitForMarker(path.join(dir, '.plan-ready'))
     try {
-      const checkout = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+      const checkout = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
       expect(checkout.status).toBe(409)
       expect(checkout.body.error).toContain('terraform')
       // The blocked checkout must not have reached git itself.
@@ -1799,7 +1799,7 @@ describe('POST /api/tf/run', () => {
     const plan = request(app).post('/api/tf/run').send({ command: 'plan', path: project }).then(r => r)
     await waitForMarker(path.join(project, '.plan-ready'))
     try {
-      const checkout = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' }).end()
+      const checkout = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' })
       expect(checkout.status).toBe(409)
       expect(fs.existsSync(path.join(repoRoot, '.git', 'op-log'))).toBe(false)
     } finally {
@@ -1826,7 +1826,7 @@ describe('POST /api/tf/run', () => {
     await waitForMarker(path.join(subB, '.plan-ready'))
     try {
       // A checkout in sub-a rewrites tracked files across the whole working tree.
-      const checkout = await request(app).post('/api/git/checkout').send({ path: subA, ref: 'other' }).end()
+      const checkout = await request(app).post('/api/git/checkout').send({ path: subA, ref: 'other' })
       expect(checkout.status).toBe(409)
       expect(checkout.body.error).toContain('terraform')
       // The blocked checkout must not have reached git itself.
@@ -1854,7 +1854,7 @@ describe('POST /api/tf/run', () => {
     const checkout = request(app).post('/api/git/checkout').send({ path: subA, ref: 'other' }).then(r => r)
     await waitForMarker(path.join(subA, '.git', 'op-ready'))
     try {
-      const plan = await request(app).post('/api/tf/run').send({ command: 'plan', path: subB }).end()
+      const plan = await request(app).post('/api/tf/run').send({ command: 'plan', path: subB })
       expect(plan.status).toBe(409)
       expect(plan.body.error).toContain('git')
       // The blocked plan must not have reached terraform itself.
@@ -1877,7 +1877,7 @@ describe('POST /api/tf/run', () => {
     const plan = request(app).post('/api/tf/run').send({ command: 'plan', path: project }).then(r => r)
     await waitForMarker(path.join(project, '.plan-ready'))
     try {
-      const checkout = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' }).end()
+      const checkout = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' })
       expect(checkout.status).toBe(409)
       expect(checkout.body.error).toContain('terraform')
     } finally {
@@ -1890,7 +1890,7 @@ describe('POST /api/tf/run', () => {
     const dir = tfDir('slow')
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "s" "t" {}\n')
     fs.writeFileSync(path.join(dir, '.slow-plan'), '')
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.timedOut).toBe(true)
     expect(res.body.exitCode).toBeNull()
@@ -1903,7 +1903,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('init runs with fixed args and reports success', async () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, '.init-log'), { force: true })
-    const res = await request(app).post('/api/tf/run').send({ command: 'init', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'init', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(res.body.output).toContain('successfully initialized')
@@ -1913,7 +1913,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('plan parses the text output into a per-action summary', async () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, '.plan-nochanges'), { force: true })
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     // Counted from the per-resource header lines (create / update / replace) —
@@ -1932,7 +1932,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
     const dir = tfDir('valid')
     fs.writeFileSync(path.join(dir, '.plan-nochanges'), '')
     try {
-      const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(res.status).toBe(200)
       expect(res.body.summary).toEqual({ add: 0, update: 0, replace: 0, destroy: 0 })
       expect(res.body.output).toContain('No changes.')
@@ -1943,12 +1943,12 @@ describe('POST /api/tf/run (lifecycle)', () => {
 
   it('renders raw JSON only on request for the same private plan', async () => {
     const dir = tfDir('valid')
-    const plan = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+    const plan = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
     expect(plan.status).toBe(200)
     expect(plan.body.previewId).toMatch(/^[a-f0-9]{32}$/)
     expect(JSON.stringify(plan.body)).not.toContain('dummy-plan-secret')
     const planArgs = fs.readFileSync(path.join(dir, '.plan-args'), 'utf-8')
-    const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: plan.body.previewId }).end()
+    const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: plan.body.previewId })
     expect(json.status).toBe(200)
     expect(json.headers['cache-control']).toBe('no-store')
     expect(JSON.parse(json.body.rawJson).planned_values.outputs.secret.value).toBe('dummy-plan-secret')
@@ -1961,7 +1961,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
     const dir = tfDir('valid')
     fs.writeFileSync(path.join(dir, '.plan-spaces'), '')
     try {
-      const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(res.body.summary).toEqual({ add: 2, update: 0, replace: 0, destroy: 0 })
     } finally {
       fs.rmSync(path.join(dir, '.plan-spaces'), { force: true })
@@ -1970,7 +1970,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
 
   it('output returns the text-mode values', async () => {
     const dir = tfDir('valid')
-    const res = await request(app).post('/api/tf/run').send({ command: 'output', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'output', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(res.body.output).toContain('env = "prod"')
@@ -1981,7 +1981,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
 
   it('state-list returns the resource addresses from state', async () => {
     const dir = tfDir('valid')
-    const res = await request(app).post('/api/tf/run').send({ command: 'state-list', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'state-list', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.addresses).toEqual(['aws_instance.web', 'module.vpc.aws_subnet.private[0]'])
   })
@@ -1989,8 +1989,8 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('state-show returns the state for a valid address (including indexed ones)', async () => {
     const dir = tfDir('valid')
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'state-show', path: dir, address: 'module.vpc.aws_subnet.private[0]' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'state-show', path: dir, address: 'module.vpc.aws_subnet.private[0]' })
     expect(res.status).toBe(200)
     expect(res.body.address).toBe('module.vpc.aws_subnet.private[0]')
     expect(res.body.output).toContain('Resource address: module.vpc.aws_subnet.private[0]')
@@ -2001,7 +2001,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
     async (address) => {
       const dir = tfDir('valid')
       fs.rmSync(path.join(dir, '.apply-log'), { force: true })
-      const res = await request(app).post('/api/tf/run').send({ command: 'state-show', path: dir, address }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'state-show', path: dir, address })
       expect(res.status).toBe(400)
     },
   )
@@ -2009,7 +2009,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('plan-file writes the execution plan to tf.plan in the directory', async () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, 'tf.plan'), { force: true })
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(fs.existsSync(path.join(dir, 'tf.plan'))).toBe(true)
@@ -2019,7 +2019,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, '.apply-log'), { force: true })
     await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
-    const res = await request(app).post('/api/tf/run').send({ command: 'apply', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'apply', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(res.body.output).toContain('Apply complete')
@@ -2035,7 +2035,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
       fs.writeFileSync(path.join(dir, file), content)
     }
-    const plan = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir }).end()
+    const plan = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
     expect(plan.status).toBe(200)
     return dir
   }
@@ -2099,7 +2099,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('fails closed for configuration symlinks outside the allowed roots', async () => {
     const dir = await plannedProject('stale-external-symlink')
     fs.symlinkSync(path.join(base, 'outside.txt'), path.join(dir, 'external.tf'))
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
     expect(res.status).toBe(409)
     expect((await apply(dir)).status).toBe(409)
   })
@@ -2107,7 +2107,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('fails closed for broken configuration symlinks', async () => {
     const dir = await plannedProject('stale-broken-symlink')
     fs.symlinkSync('missing.txt', path.join(dir, 'broken.tf'))
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
     expect(res.status).toBe(409)
     expect((await apply(dir)).status).toBe(409)
   })
@@ -2152,7 +2152,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
     const manifest = path.join(dir, '.terraform/modules/modules.json')
     fs.mkdirSync(path.dirname(manifest), { recursive: true })
     fs.writeFileSync(manifest, contents)
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file', path: dir })
     expect(res.status).toBe(409)
     expect((await apply(dir)).status).toBe(409)
   })
@@ -2163,7 +2163,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
       expect((await request(app).post('/api/tf/run').send({ command, path: dir })).status).toBe(200)
     }
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "s" "changed" {}\n')
-    const res = await request(app).get('/api/tf/run-stream').query({ command: 'apply', path: dir }).end()
+    const res = await request(app).get('/api/tf/run-stream').query({ command: 'apply', path: dir })
     expect(res.status).toBe(200)
     expect(res.text).toContain('"status":409')
     expect(fs.existsSync(path.join(dir, '.apply-log'))).toBe(false)
@@ -2304,7 +2304,7 @@ describe('POST /api/tf/run (lifecycle)', () => {
   it('apply fails cleanly when no plan file exists', async () => {
     const dir = tfDir('slow')
     fs.rmSync(path.join(dir, 'tf.plan'), { force: true })
-    const res = await request(app).post('/api/tf/run').send({ command: 'apply', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'apply', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(1)
     expect(res.body.output).toContain('not found')
@@ -2316,7 +2316,7 @@ describe('POST /api/tf/run (new commands)', () => {
 
   it('version parses the text output into version + platform', async () => {
     const dir = tfDir('valid')
-    const res = await request(app).post('/api/tf/run').send({ command: 'version', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'version', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.version).toBe('1.9.8')
     expect(res.body.platform).toBe('linux_amd64')
@@ -2327,7 +2327,7 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, '.init-log'), { force: true })
     const res = await request(app)
-      .post('/api/tf/run').end()
+      .post('/api/tf/run')
       .send({
         command: 'init-upgrade',
         path: dir,
@@ -2345,7 +2345,7 @@ describe('POST /api/tf/run (new commands)', () => {
 
   it('workspace-list parses names and marks the current workspace', async () => {
     const dir = tfDir('valid')
-    const res = await request(app).post('/api/tf/run').send({ command: 'workspace-list', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'workspace-list', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.workspaces).toEqual([
       { name: 'default', current: true },
@@ -2357,13 +2357,13 @@ describe('POST /api/tf/run (new commands)', () => {
   it('show-plan renders the saved plan file with fixed args (fails without tf.plan)', async () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, 'tf.plan'), { force: true })
-    const missing = await request(app).post('/api/tf/run').send({ command: 'show-plan', path: dir }).end()
+    const missing = await request(app).post('/api/tf/run').send({ command: 'show-plan', path: dir })
     expect(missing.status).toBe(200)
     expect(missing.body.exitCode).toBe(1)
     expect(missing.body.output).toContain('not found')
 
     fs.writeFileSync(path.join(dir, 'tf.plan'), '')
-    const res = await request(app).post('/api/tf/run').send({ command: 'show-plan', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'show-plan', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(fs.readFileSync(path.join(dir, '.show-log'), 'utf-8').trim()).toBe('show tf.plan')
@@ -2373,7 +2373,7 @@ describe('POST /api/tf/run (new commands)', () => {
   it('plan-file-destroy saves a destroy plan to tf.plan', async () => {
     const dir = tfDir('plan')
     fs.rmSync(path.join(dir, 'tf.plan'), { force: true })
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file-destroy', path: dir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan-file-destroy', path: dir })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(fs.existsSync(path.join(dir, 'tf.plan'))).toBe(true)
@@ -2387,8 +2387,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     fs.rmSync(path.join(dir, '.import-log'), { force: true })
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'import', path: dir, address: 'aws_s3_bucket.logs', importId: 'my-bucket-id' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'import', path: dir, address: 'aws_s3_bucket.logs', importId: 'my-bucket-id' })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     expect(res.body.address).toBe('aws_s3_bucket.logs')
@@ -2401,8 +2401,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     fs.rmSync(path.join(dir, '.state-mv-log'), { force: true })
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'state-mv', path: dir, srcAddress: 'aws_instance.web', destAddress: 'aws_instance.web2' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'state-mv', path: dir, srcAddress: 'aws_instance.web', destAddress: 'aws_instance.web2' })
     expect(res.status).toBe(200)
     expect(res.body.srcAddress).toBe('aws_instance.web')
     expect(res.body.destAddress).toBe('aws_instance.web2')
@@ -2415,8 +2415,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     fs.rmSync(path.join(dir, '.state-rm-log'), { force: true })
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'state-rm', path: dir, address: 'aws_instance.web' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'state-rm', path: dir, address: 'aws_instance.web' })
     expect(res.status).toBe(200)
     expect(res.body.address).toBe('aws_instance.web')
     expect(fs.readFileSync(path.join(dir, '.state-rm-log'), 'utf-8').trim()).toBe(
@@ -2428,8 +2428,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     fs.rmSync(path.join(dir, '.console-stdin'), { force: true })
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'console-eval', path: dir, expression: '1 + 1' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'console-eval', path: dir, expression: '1 + 1' })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
     // The fake records stdin verbatim; the server appends a trailing newline.
@@ -2441,13 +2441,13 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     fs.rmSync(path.join(dir, '.ws-log'), { force: true })
     const created = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'workspace-new', path: dir, name: 'staging' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'workspace-new', path: dir, name: 'staging' })
     expect(created.status).toBe(200)
     expect(created.body.name).toBe('staging')
     const selected = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'workspace-select', path: dir, name: 'prod' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'workspace-select', path: dir, name: 'prod' })
     expect(selected.status).toBe(200)
     expect(selected.body.name).toBe('prod')
     // The fake overwrites the log per run; only the last invocation is recorded.
@@ -2459,7 +2459,7 @@ describe('POST /api/tf/run (new commands)', () => {
     async (name) => {
       const dir = tfDir('valid')
       fs.rmSync(path.join(dir, '.ws-log'), { force: true })
-      const res = await request(app).post('/api/tf/run').send({ command: 'workspace-new', path: dir, name }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'workspace-new', path: dir, name })
       expect(res.status).toBe(400)
     }
   )
@@ -2468,8 +2468,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     for (const importId of ['', '-auto-approve']) {
       const res = await request(app)
-        .post('/api/tf/run').end()
-        .send({ command: 'import', path: dir, address: 'aws_s3_bucket.logs', importId }).end()
+        .post('/api/tf/run')
+        .send({ command: 'import', path: dir, address: 'aws_s3_bucket.logs', importId })
       expect(res.status).toBe(400)
     }
   })
@@ -2477,8 +2477,8 @@ describe('POST /api/tf/run (new commands)', () => {
   it('state-mv rejects an invalid destination address with 400', async () => {
     const dir = tfDir('valid')
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'state-mv', path: dir, srcAddress: 'aws_instance.web', destAddress: '../etc/passwd' }).end()
+      .post('/api/tf/run')
+      .send({ command: 'state-mv', path: dir, srcAddress: 'aws_instance.web', destAddress: '../etc/passwd' })
     expect(res.status).toBe(400)
   })
 
@@ -2486,8 +2486,8 @@ describe('POST /api/tf/run (new commands)', () => {
     const dir = tfDir('valid')
     for (const expression of ['', '   ', 'a'.repeat(4097)]) {
       const res = await request(app)
-        .post('/api/tf/run').end()
-        .send({ command: 'console-eval', path: dir, expression }).end()
+        .post('/api/tf/run')
+        .send({ command: 'console-eval', path: dir, expression })
       expect(res.status).toBe(400)
     }
   })
@@ -2495,34 +2495,34 @@ describe('POST /api/tf/run (new commands)', () => {
   it('rejects var-file for commands that do not accept it with 400', async () => {
     const dir = tfDir('valid')
     fs.writeFileSync(path.join(dir, 'prod.tfvars'), 'env = "prod"\n')
-    const res = await request(app).post('/api/tf/run').send({ command: 'output', path: dir, varFile: 'prod.tfvars' }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'output', path: dir, varFile: 'prod.tfvars' })
     expect(res.status).toBe(400)
   })
 
   it('plan passes an existing var-file and rejects a missing one with 400', async () => {
     const dir = tfDir('plan')
     fs.writeFileSync(path.join(dir, 'prod.tfvars'), 'env = "prod"\n')
-    const ok = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: 'prod.tfvars' }).end()
+    const ok = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: 'prod.tfvars' })
     expect(ok.status).toBe(200)
     expect(fs.readFileSync(path.join(dir, '.plan-args'), 'utf-8').trim()).toMatch(
       /^plan -input=false -var-file=prod\.tfvars -out=.+\/plan$/
     )
 
-    const missing = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: 'nope.tfvars' }).end()
+    const missing = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: 'nope.tfvars' })
     expect(missing.status).toBe(400)
   })
 
   it('rejects a malformed var-file name (traversal) with 400', async () => {
     const dir = tfDir('plan')
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: '../evil.tfvars' }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir, varFile: '../evil.tfvars' })
     expect(res.status).toBe(400)
   })
 
   it('rejects backend-config for non-init commands with 400', async () => {
     const dir = tfDir('plan')
     const res = await request(app)
-      .post('/api/tf/run').end()
-      .send({ command: 'plan', path: dir, backendConfig: [{ key: 'bucket', value: 'b' }] }).end()
+      .post('/api/tf/run')
+      .send({ command: 'plan', path: dir, backendConfig: [{ key: 'bucket', value: 'b' }] })
     expect(res.status).toBe(400)
   })
 
@@ -2535,28 +2535,28 @@ describe('POST /api/tf/run (new commands)', () => {
       { not: 'an array' }, // wrong shape
       'not-json{' // undecodable string form (the stream endpoint path)
     ]) {
-      const res = await request(app).post('/api/tf/run').send({ command: 'init', path: dir, backendConfig }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'init', path: dir, backendConfig })
       expect(res.status).toBe(400)
     }
   })
 
   it('run-stream validates the same way and streams new commands (version)', async () => {
     const dir = tfDir('valid')
-    const res = await request(app).get('/api/tf/run-stream').query({ command: 'version', path: dir }).end()
+    const res = await request(app).get('/api/tf/run-stream').query({ command: 'version', path: dir })
     expect(res.status).toBe(200)
     const events = res.text
-      .split('\n\n').end()
+      .split('\n\n')
       .map(e => e.replace(/^data:\s*/, ''))
-      .filter(Boolean).end()
+      .filter(Boolean)
       .map(line => { try { return JSON.parse(line) } catch { return null } })
-      .filter(Boolean).end()
+      .filter(Boolean)
     const done = events.find(e => e.type === 'done')
     expect(done.status).toBe(200)
     expect(done.result.version).toBe('1.9.8')
 
     // Query-string form of backendConfig is rejected for non-init commands too.
     const bad = await request(app)
-      .get('/api/tf/run-stream').end()
+      .get('/api/tf/run-stream')
       .query({ command: 'plan', path: dir, backendConfig: JSON.stringify([{ key: 'bucket', value: 'b' }]) })
     expect(bad.status).toBe(400)
   })
@@ -2567,14 +2567,14 @@ describe('POST /api/tf/run (new commands)', () => {
     fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "s" "t" {}\n')
     fs.writeFileSync(path.join(dir, '.plan-split-ansi'), '')
     try {
-      const res = await request(app).get('/api/tf/run-stream').query({ command: 'plan', path: dir }).end()
+      const res = await request(app).get('/api/tf/run-stream').query({ command: 'plan', path: dir })
       expect(res.status).toBe(200)
       const events = res.text
-        .split('\n\n').end()
+        .split('\n\n')
         .map(e => e.replace(/^data:\s*/, ''))
-        .filter(Boolean).end()
+        .filter(Boolean)
         .map(line => { try { return JSON.parse(line) } catch { return null } })
-        .filter(Boolean).end()
+        .filter(Boolean)
       const chunks = events.filter(e => e.type === 'chunk').map(e => e.text)
       // The fake writes ESC[0 in one chunk and its final 'm' in the next, so at
       // least one streamed chunk ends inside an escape sequence.
@@ -2603,7 +2603,7 @@ describe('GET /api/tf/state-info', () => {
     const dir = tfDir('invalid')
     fs.rmSync(path.join(dir, '.terraform'), { recursive: true, force: true })
     fs.rmSync(path.join(dir, 'terraform.tfstate'), { force: true })
-    const res = await request(app).get('/api/tf/state-info').query({ path: dir }).end()
+    const res = await request(app).get('/api/tf/state-info').query({ path: dir })
     expect(res.status).toBe(200)
     expect(res.body.initialized).toBe(false)
     expect(res.body.backend).toBeNull()
@@ -2621,7 +2621,7 @@ describe('GET /api/tf/state-info', () => {
       path.join(dir, 'terraform.tfstate'),
       JSON.stringify({ serial: 7, resources: [{}, {}, {}] })
     )
-    const res = await request(app).get('/api/tf/state-info').query({ path: dir }).end()
+    const res = await request(app).get('/api/tf/state-info').query({ path: dir })
     expect(res.status).toBe(200)
     expect(res.body.initialized).toBe(true)
     expect(res.body.backend.type).toBe('local')
@@ -2637,7 +2637,7 @@ describe('GET /api/tf/state-info', () => {
         backend: { type: 's3', config: { bucket: 'my-bucket', region: 'us-east-1', secret_key: 'SUPERSECRET' } }
       })
     )
-    const res = await request(app).get('/api/tf/state-info').query({ path: dir }).end()
+    const res = await request(app).get('/api/tf/state-info').query({ path: dir })
     expect(res.status).toBe(200)
     expect(res.body.backend.type).toBe('s3')
     expect(res.body.backend.config.bucket).toBe('my-bucket')
@@ -2645,7 +2645,7 @@ describe('GET /api/tf/state-info', () => {
   })
 
   it('denies paths outside the root with 403', async () => {
-    const res = await request(app).get('/api/tf/state-info').query({ path: '/etc' }).end()
+    const res = await request(app).get('/api/tf/state-info').query({ path: '/etc' })
     expect(res.status).toBe(403)
   })
 })
@@ -2660,7 +2660,7 @@ describe('GET /api/tf/var-files', () => {
     fs.writeFileSync(path.join(dir, 'sub', 'inner.tfvars'), 'nested — must not appear\n')
     fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a var file\n')
 
-    const res = await request(app).get('/api/tf/var-files').query({ path: dir }).end()
+    const res = await request(app).get('/api/tf/var-files').query({ path: dir })
     expect(res.status).toBe(200)
     expect(res.body.files).toEqual([
       { name: 'prod.tfvars', autoLoaded: false },
@@ -2671,7 +2671,7 @@ describe('GET /api/tf/var-files', () => {
 
   it('returns an empty list when there are no tfvars files', async () => {
     const dir = path.join(root, 'tf', 'slow')
-    const res = await request(app).get('/api/tf/var-files').query({ path: dir }).end()
+    const res = await request(app).get('/api/tf/var-files').query({ path: dir })
     expect(res.status).toBe(200)
     expect(res.body.files).toEqual([])
   })
@@ -2710,7 +2710,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   }
 
   it('reports no store and no sessions initially', async () => {
-    const res = await request(app).get('/api/cloud/status').end()
+    const res = await request(app).get('/api/cloud/status')
     expect(res.status).toBe(200)
     expect(res.headers['cache-control']).toBe('no-store')
     expect(res.body).toEqual({ exists: false, providers: [], unlocked: false, sessions: {} })
@@ -2718,36 +2718,36 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('rejects a short passphrase on create with 400', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: 'short', credentials: AWS_CREDS }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: 'short', credentials: AWS_CREDS })
     expect(res.status).toBe(400)
   })
 
   it('rejects unknown provider fields with 400', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: PASS, credentials: { aws: { accessKeyId: 'x', bogusField: 'y' } } }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: PASS, credentials: { aws: { accessKeyId: 'x', bogusField: 'y' } } })
     expect(res.status).toBe(400)
   })
 
   it('rejects an empty credential payload with 400', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: PASS, credentials: {} }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: PASS, credentials: {} })
     expect(res.status).toBe(400)
   })
 
   it('rejects an invalid GCP service-account JSON with 400', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: PASS, credentials: { gcp: { serviceAccountJson: 'not-json' } } }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: PASS, credentials: { gcp: { serviceAccountJson: 'not-json' } } })
     expect(res.status).toBe(400)
   })
 
   it('creates the encrypted store and never echoes the secret back', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: PASS, credentials: AWS_CREDS }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: PASS, credentials: AWS_CREDS })
     expect(res.status).toBe(200)
     expect(res.body.exists).toBe(true)
     expect(res.body.providers).toEqual(['aws'])
@@ -2770,21 +2770,21 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('rejects a second create with 409', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'create', passphrase: PASS, credentials: AWS_CREDS }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'create', passphrase: PASS, credentials: AWS_CREDS })
     expect(res.status).toBe(409)
   })
 
   it('login while locked without a passphrase fails (401)', async () => {
     // create left the store unlocked; lock explicitly to test the locked path.
     await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
-    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
     expect(res.status).toBe(401)
     expect(res.body.error).toContain('locked')
   })
 
   it('login with the passphrase unlocks and authenticates against AWS via the CLI', async () => {
-    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws', passphrase: PASS }).end()
+    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws', passphrase: PASS })
     expect(res.status).toBe(200)
     expect(res.body.ok).toBe(true)
     expect(res.body.session.identity).toContain('arn:aws:iam::123456789012:user/test')
@@ -2794,7 +2794,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     expect(log).toContain('args: sts get-caller-identity')
     expect(log).toContain('AWS_ACCESS_KEY_ID=AKIAEXAMPLE123')
 
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.unlocked).toBe(true)
     expect(Object.keys(status.body.sessions)).toEqual(['aws'])
   })
@@ -2805,45 +2805,45 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     })
     expect(updated.status).toBe(200)
     expect(updated.body.sessions.aws).toBeUndefined()
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.details.aws).toMatchObject({ accessKeyId: 'AKIAEXAMPLE123', region: 'us-east-2' })
     expect(JSON.stringify(status.body)).not.toContain('wJalrXUtnFEMI')
-    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
     expect(login.status).toBe(200)
     expect(cliLog('aws.log')).toContain('AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI')
   })
 
   it('keeps the store unlocked after logout so login needs no passphrase', async () => {
-    const logout = await request(app).post('/api/cloud/logout').send({ provider: 'aws' }).end()
+    const logout = await request(app).post('/api/cloud/logout').send({ provider: 'aws' })
     expect(logout.status).toBe(200)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.unlocked).toBe(true)
     expect(status.body.sessions.aws).toBeUndefined()
-    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
     expect(login.status).toBe(200)
   })
 
   it('rejects a login for an unregistered provider with 404', async () => {
-    const res = await request(app).post('/api/cloud/login').send({ provider: 'azure' }).end()
+    const res = await request(app).post('/api/cloud/login').send({ provider: 'azure' })
     expect(res.status).toBe(404)
   })
 
   it('registers azure and gcp, then logs in to both via their CLIs', async () => {
     const add = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'update', passphrase: PASS, credentials: { ...AZURE_CREDS, gcp: { serviceAccountJson: SA_JSON, projectId: '' } } }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'update', passphrase: PASS, credentials: { ...AZURE_CREDS, gcp: { serviceAccountJson: SA_JSON, projectId: '' } } })
     expect(add.status).toBe(200)
     expect([...add.body.providers].sort()).toEqual(['aws', 'azure', 'gcp'])
     // update also leaves the store unlocked — the logins below rely on that.
     expect(add.body.unlocked).toBe(true)
 
-    const az = await request(app).post('/api/cloud/login').send({ provider: 'azure' }).end()
+    const az = await request(app).post('/api/cloud/login').send({ provider: 'azure' })
     expect(az.status).toBe(200)
     expect(az.body.session.identity).toContain('fake-subscription')
     // az requires the service principal as explicit flags — assert they were passed.
     expect(cliLog('az.log')).toContain('args: login --service-principal --output json --username=cid-1 --password=sec-1 --tenant=ten-1')
 
-    const gcp = await request(app).post('/api/cloud/login').send({ provider: 'gcp' }).end()
+    const gcp = await request(app).post('/api/cloud/login').send({ provider: 'gcp' })
     expect(gcp.status).toBe(200)
     expect(gcp.body.session.identity).toContain('sa@demo-project.iam.gserviceaccount.com')
     // The key file persists in the store dir for terraform runs to use.
@@ -2852,7 +2852,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   })
 
   it('injects only session providers into terraform runs', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'version', path: path.join(root, 'tf', 'creds') }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'version', path: path.join(root, 'tf', 'creds') })
     expect(res.status).toBe(200)
     const envText = credEnv() ?? ''
     expect(envText).toContain('AWS_ACCESS_KEY_ID=AKIAEXAMPLE123')
@@ -2864,7 +2864,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   })
 
   it('logout stops injecting that provider only', async () => {
-    const res = await request(app).post('/api/cloud/logout').send({ provider: 'azure' }).end()
+    const res = await request(app).post('/api/cloud/logout').send({ provider: 'azure' })
     expect(res.status).toBe(200)
 
     await request(app).post('/api/tf/run').send({ command: 'version', path: path.join(root, 'tf', 'creds') })
@@ -2874,7 +2874,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   })
 
   it('lock stops all injection', async () => {
-    const res = await request(app).post('/api/cloud/credentials').send({ action: 'lock' }).end()
+    const res = await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
     expect(res.status).toBe(200)
     expect(res.body.unlocked).toBe(false)
 
@@ -2884,10 +2884,10 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   })
 
   it('does not restore prior cloud sessions when the store is unlocked', async () => {
-    const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS }).end()
+    const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS })
     expect(unlock.status).toBe(200)
     expect(unlock.body.sessions).toEqual({})
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions).toEqual({})
     await request(app).post('/api/tf/run').send({ command: 'version', path: path.join(root, 'tf', 'creds') })
     expect(credEnv() ?? '').not.toContain('AKIAEXAMPLE123')
@@ -2922,11 +2922,11 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('does not allow an in-flight login to undo a subsequent lock', async () => {
     const result = await gatedAwsLogin(async () => {
-      const lock = await request(app).post('/api/cloud/credentials').send({ action: 'lock' }).end()
+      const lock = await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
       expect(lock.status).toBe(200)
     })
     expect(result.status).toBe(409)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.unlocked).toBe(false)
     expect(status.body.sessions).toEqual({})
   })
@@ -2934,22 +2934,22 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   it('keeps a login invalidated even if the store is unlocked again', async () => {
     const result = await gatedAwsLogin(async () => {
       await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
-      const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS }).end()
+      const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS })
       expect(unlock.status).toBe(200)
     })
     expect(result.status).toBe(409)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.unlocked).toBe(true)
     expect(status.body.sessions).toEqual({})
   })
 
   it('does not allow an in-flight login to undo a subsequent logout', async () => {
     const result = await gatedAwsLogin(async () => {
-      const logout = await request(app).post('/api/cloud/logout').send({ provider: 'aws' }).end()
+      const logout = await request(app).post('/api/cloud/logout').send({ provider: 'aws' })
       expect(logout.status).toBe(200)
     })
     expect(result.status).toBe(409)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.unlocked).toBe(true)
     expect(status.body.sessions.aws).toBeUndefined()
   })
@@ -2962,7 +2962,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
       expect(update.status).toBe(200)
     })
     expect(result.status).toBe(409)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions.aws).toBeUndefined()
   })
 
@@ -2974,7 +2974,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
       expect(update.status).toBe(200)
     })
     expect(result.status).toBe(200)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions.aws.identity).toContain('user/test')
     expect(status.body.providers).toContain('github')
     const removeGit = await request(app).post('/api/cloud/credentials').send({
@@ -2986,11 +2986,11 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('does not cancel an AWS login when a different provider logs out', async () => {
     const result = await gatedAwsLogin(async () => {
-      const logout = await request(app).post('/api/cloud/logout').send({ provider: 'azure' }).end()
+      const logout = await request(app).post('/api/cloud/logout').send({ provider: 'azure' })
       expect(logout.status).toBe(200)
     })
     expect(result.status).toBe(200)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions.aws.identity).toContain('user/test')
   })
 
@@ -2998,11 +2998,11 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     const result = await gatedAwsLogin(async () => {
       // The first login is already running against the gated fake CLI.
       delete process.env.CLOUD_AWS_BIN
-      const newer = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+      const newer = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
       expect(newer.status).toBe(200)
     })
     expect(result.status).toBe(409)
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions.aws.identity).toContain('user/test')
   })
 
@@ -3010,13 +3010,13 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     const originalNow = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(originalNow + 60 * 60_000)
     try {
-      const expired = await request(app).get('/api/cloud/status').end()
+      const expired = await request(app).get('/api/cloud/status')
       expect(expired.body.unlocked).toBe(false)
       expect(expired.body.sessions).toEqual({})
     } finally {
       clock.mockRestore()
     }
-    const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS }).end()
+    const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS })
     expect(unlock.status).toBe(200)
     expect(unlock.body.sessions).toEqual({})
     await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
@@ -3031,16 +3031,16 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
       return nativeTimeout(callback, delay, ...args)
     })
     try {
-      const login = await request(app).post('/api/cloud/login').send({ provider: 'aws', passphrase: PASS }).end()
+      const login = await request(app).post('/api/cloud/login').send({ provider: 'aws', passphrase: PASS })
       expect(login.status).toBe(200)
       expect(typeof expire).toBe('function')
       const beforeExpiry = Date.now()
       const clock = vi.spyOn(Date, 'now').mockReturnValue(beforeExpiry + ttl + 60_000)
       try { expire() } finally { clock.mockRestore() }
       // The clock is back before expiry: this only locks if the timer cleared it.
-      const status = await request(app).get('/api/cloud/status').end()
+      const status = await request(app).get('/api/cloud/status')
       expect(status.body.unlocked).toBe(false)
-      const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS }).end()
+      const unlock = await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS })
       expect(unlock.body.sessions).toEqual({})
       await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
     } finally {
@@ -3050,12 +3050,12 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('login reports a rejected AWS key without echoing the secret', async () => {
     const upd = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'update', passphrase: PASS, credentials: { aws: { accessKeyId: 'AKIABADKEY0000', secretAccessKey: 'badsecretvalue99', sessionToken: '', region: '' } } }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'update', passphrase: PASS, credentials: { aws: { accessKeyId: 'AKIABADKEY0000', secretAccessKey: 'badsecretvalue99', sessionToken: '', region: '' } } })
     expect(upd.status).toBe(200)
     await request(app).post('/api/cloud/credentials').send({ action: 'unlock', passphrase: PASS })
 
-    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+    const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
     expect(res.status).toBe(401)
     expect(res.body.error).toContain('InvalidClientTokenId')
     expect(JSON.stringify(res.body)).not.toContain('badsecretvalue99')
@@ -3064,7 +3064,7 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
   it('reports a missing CLI with an install hint', async () => {
     process.env.CLOUD_AWS_BIN = 'definitely-missing-cli-xyz'
     try {
-      const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+      const res = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
       expect(res.status).toBe(401)
       expect(res.body.error).toContain('aws CLI not found')
     } finally {
@@ -3074,8 +3074,8 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('update merges and removes providers on the global store', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'update', passphrase: PASS, credentials: {}, removeProviders: ['gcp'] }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'update', passphrase: PASS, credentials: {}, removeProviders: ['gcp'] })
     expect(res.status).toBe(200)
     expect([...res.body.providers].sort()).toEqual(['aws', 'azure'])
 
@@ -3084,14 +3084,14 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     await request(app).post('/api/tf/run').send({ command: 'version', path: path.join(root, 'tf', 'creds') })
     const envText = credEnv() ?? ''
     expect(envText).not.toContain('AWS_ACCESS_KEY_ID=AKIABADKEY0000')
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.sessions.aws).toBeUndefined()
   })
 
   it('removes the last providers locally while keeping an empty encrypted store', async () => {
     const res = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'update', passphrase: PASS, credentials: {}, removeProviders: ['aws', 'azure'] }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'update', passphrase: PASS, credentials: {}, removeProviders: ['aws', 'azure'] })
     expect(res.status).toBe(200)
     expect(res.body.providers).toEqual([])
     expect(res.body.exists).toBe(true)
@@ -3099,22 +3099,22 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
 
   it('change-passphrase re-encrypts and the old passphrase stops working', async () => {
     const bad = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'change-passphrase', oldPassphrase: 'wrong-old-12345', newPassphrase: 'new-passphrase-9' }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'change-passphrase', oldPassphrase: 'wrong-old-12345', newPassphrase: 'new-passphrase-9' })
     expect(bad.status).toBe(401)
 
     const ok = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'change-passphrase', oldPassphrase: PASS, newPassphrase: 'new-passphrase-9' }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'change-passphrase', oldPassphrase: PASS, newPassphrase: 'new-passphrase-9' })
     expect(ok.status).toBe(200)
 
     const stale = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'unlock', passphrase: PASS }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'unlock', passphrase: PASS })
     expect(stale.status).toBe(401)
     const fresh = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'unlock', passphrase: 'new-passphrase-9' }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'unlock', passphrase: 'new-passphrase-9' })
     expect(fresh.status).toBe(200)
   })
 
@@ -3122,19 +3122,19 @@ describe('cloud credentials & login (/api/cloud/*)', () => {
     const unrelated = path.join(process.env.TF_CODE_CRED_DIR, 'unrelated.txt')
     fs.writeFileSync(unrelated, 'keep me')
     const bad = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'delete', passphrase: 'wrong-pass-123' }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'delete', passphrase: 'wrong-pass-123' })
     expect(bad.status).toBe(401)
 
     const ok = await request(app)
-      .post('/api/cloud/credentials').end()
-      .send({ action: 'delete', passphrase: 'new-passphrase-9' }).end()
+      .post('/api/cloud/credentials')
+      .send({ action: 'delete', passphrase: 'new-passphrase-9' })
     expect(ok.status).toBe(200)
     expect(ok.body.exists).toBe(false)
     expect(fs.existsSync(storeFile())).toBe(false)
     expect(fs.readFileSync(unrelated, 'utf-8')).toBe('keep me')
 
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body).toEqual({ exists: false, providers: [], unlocked: false, sessions: {} })
   })
 })
@@ -3144,74 +3144,74 @@ describe('allowed roots (/api/roots)', () => {
   const extra = () => path.join(base, 'extra')
 
   it('lists the configured root initially', async () => {
-    const res = await request(app).get('/api/roots').end()
+    const res = await request(app).get('/api/roots')
     expect(res.status).toBe(200)
     expect(res.body.roots).toContain(root)
   })
 
   it('denies a path in an unopened folder with 403', async () => {
-    const res = await request(app).get('/api/files').query({ path: extra() }).end()
+    const res = await request(app).get('/api/files').query({ path: extra() })
     expect(res.status).toBe(403)
   })
 
   it('allows a new directory via POST and serves it afterwards', async () => {
-    const res = await request(app).post('/api/roots').send({ path: extra() }).end()
+    const res = await request(app).post('/api/roots').send({ path: extra() })
     expect(res.status).toBe(200)
     expect(res.body.roots).toContain(extra())
 
-    const list = await request(app).get('/api/files').query({ path: extra() }).end()
+    const list = await request(app).get('/api/files').query({ path: extra() })
     expect(list.status).toBe(200)
     expect(list.body.map(e => e.name)).toContain('note.txt')
 
     const content = await request(app)
-      .get('/api/file-content').end()
-      .query({ path: path.join(extra(), 'note.txt') }).end()
+      .get('/api/file-content')
+      .query({ path: path.join(extra(), 'note.txt') })
     expect(content.status).toBe(200)
     expect(content.body.content).toBe('extra repo file\n')
   })
 
   it('is idempotent for the same directory', async () => {
-    const res = await request(app).post('/api/roots').send({ path: extra() }).end()
+    const res = await request(app).post('/api/roots').send({ path: extra() })
     expect(res.status).toBe(200)
     expect(res.body.roots.filter(r => r === extra())).toHaveLength(1)
   })
 
   it('still blocks symlink escapes inside an allowed root', async () => {
     const res = await request(app)
-      .get('/api/file-content').end()
-      .query({ path: path.join(extra(), 'link-etc') }).end()
+      .get('/api/file-content')
+      .query({ path: path.join(extra(), 'link-etc') })
     expect(res.status).toBe(403)
     expect(JSON.stringify(res.body)).not.toContain('hostname')
   })
 
   it('refuses to delete a runtime-added root with 403', async () => {
-    const res = await request(app).delete('/api/files').query({ path: extra() }).end()
+    const res = await request(app).delete('/api/files').query({ path: extra() })
     expect(res.status).toBe(403)
     expect(fs.existsSync(extra())).toBe(true)
   })
 
   it('refuses to rename a runtime-added root with 403', async () => {
     const moved = path.join(root, 'extra-moved')
-    const allow = await request(app).post('/api/roots').send({ path: extra() }).end()
+    const allow = await request(app).post('/api/roots').send({ path: extra() })
     expect(allow.status).toBe(200)
-    const res = await request(app).post('/api/rename').send({ from: extra(), to: moved }).end()
+    const res = await request(app).post('/api/rename').send({ from: extra(), to: moved })
     expect(res.status).toBe(403)
     expect(fs.existsSync(extra())).toBe(true)
     expect(fs.existsSync(moved)).toBe(false)
   })
 
   it('refuses to rename a runtime-added root reached through a symlink with 403', async () => {
-    const allow = await request(app).post('/api/roots').send({ path: extra() }).end()
+    const allow = await request(app).post('/api/roots').send({ path: extra() })
     expect(allow.status).toBe(200)
     const link = path.join(root, 'link-to-extra')
     fs.symlinkSync(extra(), link)
     const moved = path.join(root, 'extra-moved-link')
-    const res = await request(app).post('/api/rename').send({ from: link, to: moved }).end()
+    const res = await request(app).post('/api/rename').send({ from: link, to: moved })
     expect(res.status).toBe(403)
     // Original root intact, destination absent, roots list unchanged.
     expect(fs.existsSync(extra())).toBe(true)
     expect(fs.existsSync(moved)).toBe(false)
-    const roots = await request(app).get('/api/roots').end()
+    const roots = await request(app).get('/api/roots')
     expect(roots.body.roots).toContain(extra())
     fs.rmSync(link, { force: true })
     fs.rmSync(moved, { recursive: true, force: true })
@@ -3222,24 +3222,24 @@ describe('allowed roots (/api/roots)', () => {
     const project = path.join(team, 'project')
     fs.mkdirSync(project, { recursive: true })
     fs.writeFileSync(path.join(project, 'main.tf'), 'resource "null_resource" "x" {}\n')
-    const allow = await request(app).post('/api/roots').send({ path: project }).end()
+    const allow = await request(app).post('/api/roots').send({ path: project })
     expect(allow.status).toBe(200)
 
     const moved = path.join(root, 'team-moved')
-    const res = await request(app).post('/api/rename').send({ from: team, to: moved }).end()
+    const res = await request(app).post('/api/rename').send({ from: team, to: moved })
     expect(res.status).toBe(403)
     // Original tree and contents intact, destination absent, roots list unchanged.
     expect(fs.existsSync(path.join(project, 'main.tf'))).toBe(true)
     expect(fs.readFileSync(path.join(project, 'main.tf'), 'utf-8')).toContain('null_resource')
     expect(fs.existsSync(moved)).toBe(false)
-    const roots = await request(app).get('/api/roots').end()
+    const roots = await request(app).get('/api/roots')
     expect(roots.body.roots).toContain(project)
 
     // Ordinary children inside the nested root can still be renamed.
     fs.writeFileSync(path.join(project, 'child.txt'), 'c\n')
     const childRes = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(project, 'child.txt'), to: path.join(project, 'renamed-child.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(project, 'child.txt'), to: path.join(project, 'renamed-child.txt') })
     expect(childRes.status).toBe(200)
     expect(fs.existsSync(path.join(project, 'renamed-child.txt'))).toBe(true)
 
@@ -3248,8 +3248,8 @@ describe('allowed roots (/api/roots)', () => {
     fs.mkdirSync(backup)
     fs.writeFileSync(path.join(backup, 'b.txt'), 'b\n')
     const sibRes = await request(app)
-      .post('/api/rename').end()
-      .send({ from: backup, to: path.join(root, 'backup-moved') }).end()
+      .post('/api/rename')
+      .send({ from: backup, to: path.join(root, 'backup-moved') })
     expect(sibRes.status).toBe(200)
     expect(fs.existsSync(path.join(root, 'backup-moved', 'b.txt'))).toBe(true)
 
@@ -3264,20 +3264,20 @@ describe('allowed roots (/api/roots)', () => {
     const project = path.join(team, 'project')
     fs.mkdirSync(project, { recursive: true })
     fs.writeFileSync(path.join(project, 'main.tf'), 'x\n')
-    const allow = await request(app).post('/api/roots').send({ path: project }).end()
+    const allow = await request(app).post('/api/roots').send({ path: project })
     expect(allow.status).toBe(200)
 
-    const res = await request(app).delete('/api/files').query({ path: team }).end()
+    const res = await request(app).delete('/api/files').query({ path: team })
     expect(res.status).toBe(403)
     // Original tree and contents intact, roots list unchanged.
     expect(fs.existsSync(path.join(project, 'main.tf'))).toBe(true)
-    const roots = await request(app).get('/api/roots').end()
+    const roots = await request(app).get('/api/roots')
     expect(roots.body.roots).toContain(project)
 
     // Ordinary subdirectories inside the nested root can still be deleted.
     fs.mkdirSync(path.join(project, 'scratch'), { recursive: true })
     fs.writeFileSync(path.join(project, 'scratch', 'f.txt'), 's\n')
-    const delRes = await request(app).delete('/api/files').query({ path: path.join(project, 'scratch') }).end()
+    const delRes = await request(app).delete('/api/files').query({ path: path.join(project, 'scratch') })
     expect(delRes.status).toBe(200)
     expect(fs.existsSync(path.join(project, 'scratch'))).toBe(false)
 
@@ -3291,18 +3291,18 @@ describe('allowed roots (/api/roots)', () => {
     const project = path.join(team, '..project')
     fs.mkdirSync(project, { recursive: true })
     fs.writeFileSync(path.join(project, 'main.tf'), 'x\n')
-    const allow = await request(app).post('/api/roots').send({ path: project }).end()
+    const allow = await request(app).post('/api/roots').send({ path: project })
     expect(allow.status).toBe(200)
 
     const moved = path.join(root, 'dd-rename-moved')
-    const res = await request(app).post('/api/rename').send({ from: team, to: moved }).end()
+    const res = await request(app).post('/api/rename').send({ from: team, to: moved })
     expect(res.status).toBe(403)
     // Original tree and contents intact, destination absent.
     expect(fs.existsSync(path.join(project, 'main.tf'))).toBe(true)
     expect(fs.readFileSync(path.join(project, 'main.tf'), 'utf-8')).toContain('x')
     expect(fs.existsSync(moved)).toBe(false)
     // /api/roots still lists the registered root.
-    const roots = await request(app).get('/api/roots').end()
+    const roots = await request(app).get('/api/roots')
     expect(roots.body.roots).toContain(project)
 
     // Ordinary siblings can still be renamed...
@@ -3310,20 +3310,20 @@ describe('allowed roots (/api/roots)', () => {
     fs.mkdirSync(sib)
     fs.writeFileSync(path.join(sib, 's.txt'), 's\n')
     const sibRes = await request(app)
-      .post('/api/rename').end()
-      .send({ from: sib, to: path.join(root, 'dd-plain-moved') }).end()
+      .post('/api/rename')
+      .send({ from: sib, to: path.join(root, 'dd-plain-moved') })
     expect(sibRes.status).toBe(200)
 
     // ...and deleted.
     const delSib = path.join(team, 'plain-del')
     fs.mkdirSync(delSib)
-    const delRes = await request(app).delete('/api/files').query({ path: delSib }).end()
+    const delRes = await request(app).delete('/api/files').query({ path: delSib })
     expect(delRes.status).toBe(200)
 
     // Paths outside allowed roots remain blocked.
     const outRes = await request(app)
-      .post('/api/rename').end()
-      .send({ from: path.join(base, 'outside.txt'), to: path.join(root, 'stolen-dd.txt') }).end()
+      .post('/api/rename')
+      .send({ from: path.join(base, 'outside.txt'), to: path.join(root, 'stolen-dd.txt') })
     expect(outRes.status).toBe(403)
 
     // Cleanup so later suites see a pristine roots list.
@@ -3337,20 +3337,20 @@ describe('allowed roots (/api/roots)', () => {
     const project = path.join(team, '..project')
     fs.mkdirSync(project, { recursive: true })
     fs.writeFileSync(path.join(project, 'main.tf'), 'x\n')
-    const allow = await request(app).post('/api/roots').send({ path: project }).end()
+    const allow = await request(app).post('/api/roots').send({ path: project })
     expect(allow.status).toBe(200)
 
-    const res = await request(app).delete('/api/files').query({ path: team }).end()
+    const res = await request(app).delete('/api/files').query({ path: team })
     expect(res.status).toBe(403)
     // Contents intact, roots list unchanged.
     expect(fs.existsSync(path.join(project, 'main.tf'))).toBe(true)
-    const roots = await request(app).get('/api/roots').end()
+    const roots = await request(app).get('/api/roots')
     expect(roots.body.roots).toContain(project)
 
     // Ordinary subdirectories inside the nested root can still be deleted.
     fs.mkdirSync(path.join(project, 'scratch'), { recursive: true })
     fs.writeFileSync(path.join(project, 'scratch', 'f.txt'), 's\n')
-    const delRes = await request(app).delete('/api/files').query({ path: path.join(project, 'scratch') }).end()
+    const delRes = await request(app).delete('/api/files').query({ path: path.join(project, 'scratch') })
     expect(delRes.status).toBe(200)
 
     // Cleanup so later suites see a pristine roots list.
@@ -3359,17 +3359,17 @@ describe('allowed roots (/api/roots)', () => {
   })
 
   it('rejects a missing directory with 404', async () => {
-    const res = await request(app).post('/api/roots').send({ path: path.join(base, 'nope') }).end()
+    const res = await request(app).post('/api/roots').send({ path: path.join(base, 'nope') })
     expect(res.status).toBe(404)
   })
 
   it('rejects a file (not a directory) with 400', async () => {
-    const res = await request(app).post('/api/roots').send({ path: path.join(base, 'outside.txt') }).end()
+    const res = await request(app).post('/api/roots').send({ path: path.join(base, 'outside.txt') })
     expect(res.status).toBe(400)
   })
 
   it('rejects a missing body path with 400', async () => {
-    const res = await request(app).post('/api/roots').send({}).end()
+    const res = await request(app).post('/api/roots').send({})
     expect(res.status).toBe(400)
   })
 })
@@ -3385,7 +3385,7 @@ describe('DELETE /api/roots (remove runtime-added root)', () => {
 
   it('lists runtime-added roots in removableRoots but not the default', async () => {
     await request(app).post('/api/roots').send({ path: removable })
-    const res = await request(app).get('/api/roots').end()
+    const res = await request(app).get('/api/roots')
     expect(res.status).toBe(200)
     expect(res.body.roots).toContain(removable)
     expect(res.body.removableRoots ?? []).toContain(removable)
@@ -3394,48 +3394,48 @@ describe('DELETE /api/roots (remove runtime-added root)', () => {
   })
 
   it('removes a runtime-added root and denies access afterwards', async () => {
-    await request(app).post('/api/roots').end() // .send({ path: removable })
-    const del = await request(app).delete('/api/roots').query({ path: removable }).end()
+    await request(app).post('/api/roots').send({ path: removable }) // ensure added
+    const del = await request(app).delete('/api/roots').query({ path: removable })
     expect(del.status).toBe(200)
     expect(del.body.roots).not.toContain(removable)
     expect(del.body.removableRoots ?? []).not.toContain(removable)
 
     // Access is denied again after removal.
-    const list = await request(app).get('/api/files').query({ path: removable }).end()
+    const list = await request(app).get('/api/files').query({ path: removable })
     expect(list.status).toBe(403)
   })
 
   it('refuses to remove the default root with 400', async () => {
-    const res = await request(app).delete('/api/roots').query({ path: root }).end()
+    const res = await request(app).delete('/api/roots').query({ path: root })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('runtime-added')
   })
 
   it('refuses to remove a directory that is not an allowed root with 400', async () => {
-    const res = await request(app).delete('/api/roots').query({ path: path.join(root, 'sub') }).end()
+    const res = await request(app).delete('/api/roots').query({ path: path.join(root, 'sub') })
     expect(res.status).toBe(400)
   })
 
   it('rejects a missing path param with 400', async () => {
-    const res = await request(app).delete('/api/roots').end()
+    const res = await request(app).delete('/api/roots')
     expect(res.status).toBe(400)
   })
 
   it('returns 404 for a non-existent root path', async () => {
-    const res = await request(app).delete('/api/roots').query({ path: path.join(base, 'does-not-exist-xyz') }).end()
+    const res = await request(app).delete('/api/roots').query({ path: path.join(base, 'does-not-exist-xyz') })
     expect(res.status).toBe(404)
   })
 })
 
 describe('tfenv disabled (TFENV_DISABLE=1)', () => {
   it('reports tfenv unavailable and empty version info', async () => {
-    const res = await request(app).get('/api/tf/versions').query({ path: root }).end()
+    const res = await request(app).get('/api/tf/versions').query({ path: root })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ tfenvAvailable: false, installed: [], active: null })
   })
 
   it('refuses to pin a version while disabled', async () => {
-    const res = await request(app).post('/api/tf/version').send({ path: root, version: '1.5.0' }).end()
+    const res = await request(app).post('/api/tf/version').send({ path: root, version: '1.5.0' })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('tfenv is not available')
   })
@@ -3521,7 +3521,7 @@ exit 2
   })
 
   it('lists installed versions and the active default', async () => {
-    const res = await request(app).get('/api/tf/versions').query({ path: workDir }).end()
+    const res = await request(app).get('/api/tf/versions').query({ path: workDir })
     expect(res.status).toBe(200)
     expect(res.body.tfenvAvailable).toBe(true)
     expect(res.body.installed).toEqual(['1.5.0', '1.9.8'])
@@ -3530,53 +3530,53 @@ exit 2
   })
 
   it('pins a version for a directory via .terraform-version', async () => {
-    const res = await request(app).post('/api/tf/version').send({ path: workDir, version: '1.9.8' }).end()
+    const res = await request(app).post('/api/tf/version').send({ path: workDir, version: '1.9.8' })
     expect(res.status).toBe(200)
     expect(res.body.version).toBe('1.9.8')
     expect(fs.readFileSync(path.join(workDir, '.terraform-version'), 'utf-8')).toBe('1.9.8\n')
 
-    const after = await request(app).get('/api/tf/versions').query({ path: workDir }).end()
+    const after = await request(app).get('/api/tf/versions').query({ path: workDir })
     expect(after.body.active).toBe('1.9.8')
   })
 
   it('rejects an invalid version format with 400', async () => {
     for (const bad of ['abc', '1.5.0; rm -rf /', 'latest']) {
-      const res = await request(app).post('/api/tf/version').send({ path: workDir, version: bad }).end()
+      const res = await request(app).post('/api/tf/version').send({ path: workDir, version: bad })
       expect(res.status).toBe(400)
     }
   })
 
   it('rejects a not-installed version with 400', async () => {
-    const res = await request(app).post('/api/tf/version').send({ path: workDir, version: '2.0.0' }).end()
+    const res = await request(app).post('/api/tf/version').send({ path: workDir, version: '2.0.0' })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('not installed')
   })
 
   it('installs a new version via tfenv install and then allows pinning it', async () => {
-    const res = await request(app).post('/api/tf/install').send({ version: '1.10.0' }).end()
+    const res = await request(app).post('/api/tf/install').send({ version: '1.10.0' })
     expect(res.status).toBe(200)
     expect(res.body.exitCode).toBe(0)
 
-    const list = await request(app).get('/api/tf/versions').query({ path: workDir }).end()
+    const list = await request(app).get('/api/tf/versions').query({ path: workDir })
     expect(list.body.installed).toContain('1.10.0')
 
-    const pin = await request(app).post('/api/tf/version').send({ path: workDir, version: '1.10.0' }).end()
+    const pin = await request(app).post('/api/tf/version').send({ path: workDir, version: '1.10.0' })
     expect(pin.status).toBe(200)
   })
 
   it('rejects an invalid install version with 400', async () => {
-    const res = await request(app).post('/api/tf/install').send({ version: 'not-a-version' }).end()
+    const res = await request(app).post('/api/tf/install').send({ version: 'not-a-version' })
     expect(res.status).toBe(400)
   })
 
   it('runs terraform through the pinned version (shim resolution)', async () => {
-    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: workDir }).end()
+    const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: workDir })
     expect(res.status).toBe(200)
     expect(res.body.output).toContain('FAKE-TF active: 1.10.0')
   })
 
   it('denies pinning outside the allowed roots with 403', async () => {
-    const res = await request(app).post('/api/tf/version').send({ path: '/etc', version: '1.5.0' }).end()
+    const res = await request(app).post('/api/tf/version').send({ path: '/etc', version: '1.5.0' })
     expect(res.status).toBe(403)
   })
 })
@@ -3630,13 +3630,13 @@ describe('git operations', () => {
 
   describe('GET /api/git/status', () => {
     it('reports isRepo:false for a non-repository directory', async () => {
-      const res = await request(app).get('/api/git/status').query({ path: root }).end()
+      const res = await request(app).get('/api/git/status').query({ path: root })
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ isRepo: false, entries: [] })
     })
 
     it('parses porcelain -z records including renames', async () => {
-      const res = await request(app).get('/api/git/status').query({ path: repo }).end()
+      const res = await request(app).get('/api/git/status').query({ path: repo })
       expect(res.status).toBe(200)
       expect(res.body.isRepo).toBe(true)
       expect(res.body.entries).toEqual([
@@ -3649,24 +3649,24 @@ describe('git operations', () => {
     })
 
     it('rejects a missing path param with 400', async () => {
-      const res = await request(app).get('/api/git/status').end()
+      const res = await request(app).get('/api/git/status')
       expect(res.status).toBe(400)
     })
 
     it('denies paths outside the root with 403', async () => {
-      const res = await request(app).get('/api/git/status').query({ path: '/etc' }).end()
+      const res = await request(app).get('/api/git/status').query({ path: '/etc' })
       expect(res.status).toBe(403)
     })
 
     it('returns 404 for a missing directory', async () => {
-      const res = await request(app).get('/api/git/status').query({ path: path.join(root, 'nope') }).end()
+      const res = await request(app).get('/api/git/status').query({ path: path.join(root, 'nope') })
       expect(res.status).toBe(404)
     })
   })
 
   describe('GET /api/git/diff', () => {
     it('returns HEAD and worktree content for a modified file', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'hello.txt' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'hello.txt' })
       expect(res.status).toBe(200)
       expect(res.body.oldContent).toBe('hello world\n')
       expect(res.body.newContent).toBe('hello world changed\n')
@@ -3674,7 +3674,7 @@ describe('git operations', () => {
     })
 
     it('marks untracked files with empty old content', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'newfile.txt' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'newfile.txt' })
       expect(res.status).toBe(200)
       expect(res.body.untracked).toBe(true)
       expect(res.body.oldContent).toBe('')
@@ -3682,7 +3682,7 @@ describe('git operations', () => {
     })
 
     it('returns empty worktree content for a deleted file', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'deleted.txt' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'deleted.txt' })
       expect(res.status).toBe(200)
       expect(res.body.untracked).toBe(false)
       expect(res.body.oldContent).toBe('gone now\n')
@@ -3690,30 +3690,30 @@ describe('git operations', () => {
     })
 
     it('returns 404 for a file in neither HEAD nor worktree', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'ghost.txt' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'ghost.txt' })
       expect(res.status).toBe(404)
     })
 
     it('returns 415 for a binary file at HEAD', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'bin.dat' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo, file: 'bin.dat' })
       expect(res.status).toBe(415)
     })
 
     it('denies files that escape the allowed root with 403', async () => {
       const res = await request(app)
-        .get('/api/git/diff').end()
-        .query({ path: repo, file: '../../outside.txt' }).end()
+        .get('/api/git/diff')
+        .query({ path: repo, file: '../../outside.txt' })
       expect(res.status).toBe(403)
     })
 
     it('returns 400 for a directory that is not a repository', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: root, file: 'hello.txt' }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: root, file: 'hello.txt' })
       expect(res.status).toBe(400)
       expect(res.body.error).toContain('not inside a git repository')
     })
 
     it('rejects a missing file param with 400', async () => {
-      const res = await request(app).get('/api/git/diff').query({ path: repo }).end()
+      const res = await request(app).get('/api/git/diff').query({ path: repo })
       expect(res.status).toBe(400)
     })
   })
@@ -3721,8 +3721,8 @@ describe('git operations', () => {
   describe('POST /api/git/commit', () => {
     it('stages everything and commits, returning the short hash', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: commitRepo, message: 'first change' }).end()
+        .post('/api/git/commit')
+        .send({ path: commitRepo, message: 'first change' })
       expect(res.status).toBe(200)
       expect(res.body.committed).toBe(true)
       expect(res.body.hash).toBe('abc1234')
@@ -3733,8 +3733,8 @@ describe('git operations', () => {
 
     it('reports nothing to commit when the tree is clean', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: cleanRepo, message: 'noop' }).end()
+        .post('/api/git/commit')
+        .send({ path: cleanRepo, message: 'noop' })
       expect(res.status).toBe(200)
       expect(res.body.committed).toBe(false)
       expect(fs.existsSync(path.join(cleanRepo, '.git', 'last-commit-msg'))).toBe(false)
@@ -3742,8 +3742,8 @@ describe('git operations', () => {
 
     it('stages only the listed files when provided', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: filesRepo, message: 'partial', files: ['keep.txt'] }).end()
+        .post('/api/git/commit')
+        .send({ path: filesRepo, message: 'partial', files: ['keep.txt'] })
       expect(res.status).toBe(200)
       expect(res.body.committed).toBe(true)
       const addLog = fs.readFileSync(path.join(filesRepo, '.git', 'add-log'), 'utf-8')
@@ -3752,41 +3752,41 @@ describe('git operations', () => {
 
     it('rejects an empty message with 400', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: commitRepo, message: '   ' }).end()
+        .post('/api/git/commit')
+        .send({ path: commitRepo, message: '   ' })
       expect(res.status).toBe(400)
     })
 
     it('rejects a missing path with 400', async () => {
-      const res = await request(app).post('/api/git/commit').send({ message: 'x' }).end()
+      const res = await request(app).post('/api/git/commit').send({ message: 'x' })
       expect(res.status).toBe(400)
     })
 
     it('rejects a NUL byte in the message with 400', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: commitRepo, message: 'bad\u0000msg' }).end()
+        .post('/api/git/commit')
+        .send({ path: commitRepo, message: 'bad\u0000msg' })
       expect(res.status).toBe(400)
     })
 
     it('denies file lists that escape the allowed root with 403', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: filesRepo, message: 'x', files: ['../../outside.txt'] }).end()
+        .post('/api/git/commit')
+        .send({ path: filesRepo, message: 'x', files: ['../../outside.txt'] })
       expect(res.status).toBe(403)
     })
 
     it('rejects an empty files list with 400', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: filesRepo, message: 'x', files: [] }).end()
+        .post('/api/git/commit')
+        .send({ path: filesRepo, message: 'x', files: [] })
       expect(res.status).toBe(400)
     })
 
     it('fails with 400 outside a repository', async () => {
       const res = await request(app)
-        .post('/api/git/commit').end()
-        .send({ path: root, message: 'x' }).end()
+        .post('/api/git/commit')
+        .send({ path: root, message: 'x' })
       expect(res.status).toBe(400)
       expect(res.body.error).toContain('git add failed')
     })
@@ -3833,13 +3833,13 @@ describe('git history (log + commit-diff)', () => {
 
   describe('GET /api/git/log', () => {
     it('returns isRepo:false for a non-repository directory', async () => {
-      const res = await request(app).get('/api/git/log').query({ path: root }).end()
+      const res = await request(app).get('/api/git/log').query({ path: root })
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ isRepo: false, commits: [] })
     })
 
     it('parses NUL-separated commit records', async () => {
-      const res = await request(app).get('/api/git/log').query({ path: histRepo }).end()
+      const res = await request(app).get('/api/git/log').query({ path: histRepo })
       expect(res.status).toBe(200)
       expect(res.body.isRepo).toBe(true)
       expect(res.body.commits).toEqual([
@@ -3851,31 +3851,31 @@ describe('git history (log + commit-diff)', () => {
     it('returns an empty list for a repo with no history', async () => {
       const dir = path.join(root, 'hist-empty')
       fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
-      const res = await request(app).get('/api/git/log').query({ path: dir }).end()
+      const res = await request(app).get('/api/git/log').query({ path: dir })
       expect(res.status).toBe(200)
       expect(res.body.isRepo).toBe(true)
       expect(res.body.commits).toEqual([])
     })
 
     it('rejects a missing path param with 400', async () => {
-      const res = await request(app).get('/api/git/log').end()
+      const res = await request(app).get('/api/git/log')
       expect(res.status).toBe(400)
     })
 
     it('denies paths outside the root with 403', async () => {
-      const res = await request(app).get('/api/git/log').query({ path: '/etc' }).end()
+      const res = await request(app).get('/api/git/log').query({ path: '/etc' })
       expect(res.status).toBe(403)
     })
 
     it('returns 400 for a file (not a directory)', async () => {
-      const res = await request(app).get('/api/git/log').query({ path: path.join(root, 'hello.txt') }).end()
+      const res = await request(app).get('/api/git/log').query({ path: path.join(root, 'hello.txt') })
       expect(res.status).toBe(400)
     })
   })
 
   describe('GET /api/git/commit-diff', () => {
     it('returns per-file old/new content for a commit', async () => {
-      const res = await request(app).get('/api/git/commit-diff').query({ path: histRepo, hash: HASH_A }).end()
+      const res = await request(app).get('/api/git/commit-diff').query({ path: histRepo, hash: HASH_A })
       expect(res.status).toBe(200)
       expect(res.body.hash).toBe(HASH_A)
       expect(res.body.short).toBe(SHORT_A)
@@ -3892,13 +3892,13 @@ describe('git history (log + commit-diff)', () => {
     })
 
     it('rejects an invalid hash with 400', async () => {
-      const res = await request(app).get('/api/git/commit-diff').query({ path: histRepo, hash: 'nothex!' }).end()
+      const res = await request(app).get('/api/git/commit-diff').query({ path: histRepo, hash: 'nothex!' })
       expect(res.status).toBe(400)
       expect(res.body.error).toContain('Invalid commit hash')
     })
 
     it('returns 400 for a non-repository directory', async () => {
-      const res = await request(app).get('/api/git/commit-diff').query({ path: root, hash: HASH_A }).end()
+      const res = await request(app).get('/api/git/commit-diff').query({ path: root, hash: HASH_A })
       expect(res.status).toBe(400)
       expect(res.body.error).toContain('not inside a git repository')
     })
@@ -3907,13 +3907,13 @@ describe('git history (log + commit-diff)', () => {
       const dir = path.join(root, 'hist-missing')
       fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
       fs.writeFileSync(path.join(dir, '.git', 'commit-missing'), '')
-      const res = await request(app).get('/api/git/commit-diff').query({ path: dir, hash: HASH_A }).end()
+      const res = await request(app).get('/api/git/commit-diff').query({ path: dir, hash: HASH_A })
       expect(res.status).toBe(404)
       expect(res.body.error).toContain('Commit not found')
     })
 
     it('rejects a missing path param with 400', async () => {
-      const res = await request(app).get('/api/git/commit-diff').query({ hash: HASH_A }).end()
+      const res = await request(app).get('/api/git/commit-diff').query({ hash: HASH_A })
       expect(res.status).toBe(400)
     })
   })
@@ -3973,7 +3973,7 @@ describe('git branch/remote/sync operations', () => {
 
   describe('GET /api/git/branches', () => {
     it('returns the current branch and the local branch list', async () => {
-      const res = await request(app).get('/api/git/branches').query({ path: branchRepo }).end()
+      const res = await request(app).get('/api/git/branches').query({ path: branchRepo })
       expect(res.status).toBe(200)
       expect(res.body.isRepo).toBe(true)
       expect(res.body.current).toBe('main')
@@ -3981,20 +3981,20 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('reports isRepo:false for a non-repository directory', async () => {
-      const res = await request(app).get('/api/git/branches').query({ path: initTarget }).end()
+      const res = await request(app).get('/api/git/branches').query({ path: initTarget })
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ isRepo: false, current: null, branches: [] })
     })
 
     it('denies paths outside the root with 403', async () => {
-      const res = await request(app).get('/api/git/branches').query({ path: '/etc' }).end()
+      const res = await request(app).get('/api/git/branches').query({ path: '/etc' })
       expect(res.status).toBe(403)
     })
   })
 
   describe('GET /api/git/remotes', () => {
     it('lists remotes with platform detection and derived web URLs', async () => {
-      const res = await request(app).get('/api/git/remotes').query({ path: remoteRepo }).end()
+      const res = await request(app).get('/api/git/remotes').query({ path: remoteRepo })
       expect(res.status).toBe(200)
       expect(res.body.isRepo).toBe(true)
       expect(res.body.remotes.map(r => r.name)).toEqual(['origin', 'upstream'])
@@ -4011,13 +4011,13 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('returns an empty list for a repo with no remotes', async () => {
-      const res = await request(app).get('/api/git/remotes').query({ path: branchRepo }).end()
+      const res = await request(app).get('/api/git/remotes').query({ path: branchRepo })
       expect(res.status).toBe(200)
       expect(res.body.remotes).toEqual([])
     })
 
     it('reports isRepo:false for a non-repository directory', async () => {
-      const res = await request(app).get('/api/git/remotes').query({ path: initTarget }).end()
+      const res = await request(app).get('/api/git/remotes').query({ path: initTarget })
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ isRepo: false, remotes: [] })
     })
@@ -4025,7 +4025,7 @@ describe('git branch/remote/sync operations', () => {
 
   describe('POST /api/git/branch', () => {
     it('creates a branch without switching (git branch)', async () => {
-      const res = await request(app).post('/api/git/branch').send({ path: branchRepo, name: 'hotfix-1' }).end()
+      const res = await request(app).post('/api/git/branch').send({ path: branchRepo, name: 'hotfix-1' })
       expect(res.status).toBe(200)
       expect(res.body.created).toBe('hotfix-1')
       expect(res.body.switched).toBe(false)
@@ -4035,8 +4035,8 @@ describe('git branch/remote/sync operations', () => {
 
     it('creates and switches when switch:true (git checkout -b)', async () => {
       const res = await request(app)
-        .post('/api/git/branch').end()
-        .send({ path: branchRepo, name: 'feature/y', switch: true }).end()
+        .post('/api/git/branch')
+        .send({ path: branchRepo, name: 'feature/y', switch: true })
       expect(res.status).toBe(200)
       expect(res.body.switched).toBe(true)
       const log = fs.readFileSync(path.join(branchRepo, '.git', 'op-log'), 'utf-8')
@@ -4045,20 +4045,20 @@ describe('git branch/remote/sync operations', () => {
 
     it('rejects invalid branch names with 400', async () => {
       for (const bad of ['-evil', 'a..b', 'x.lock', 'has space', '', 'a/b/']) {
-        const res = await request(app).post('/api/git/branch').send({ path: branchRepo, name: bad }).end()
+        const res = await request(app).post('/api/git/branch').send({ path: branchRepo, name: bad })
         expect(res.status).toBe(400)
       }
     })
 
     it('rejects a missing name with 400', async () => {
-      const res = await request(app).post('/api/git/branch').send({ path: branchRepo }).end()
+      const res = await request(app).post('/api/git/branch').send({ path: branchRepo })
       expect(res.status).toBe(400)
     })
   })
 
   describe('POST /api/git/checkout', () => {
     it('switches to an existing branch', async () => {
-      const res = await request(app).post('/api/git/checkout').send({ path: branchRepo, ref: 'feature-x' }).end()
+      const res = await request(app).post('/api/git/checkout').send({ path: branchRepo, ref: 'feature-x' })
       expect(res.status).toBe(200)
       expect(res.body.checkedOut).toBe('feature-x')
       const log = fs.readFileSync(path.join(branchRepo, '.git', 'op-log'), 'utf-8')
@@ -4066,14 +4066,14 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('rejects an invalid ref with 400', async () => {
-      const res = await request(app).post('/api/git/checkout').send({ path: branchRepo, ref: '-force' }).end()
+      const res = await request(app).post('/api/git/checkout').send({ path: branchRepo, ref: '-force' })
       expect(res.status).toBe(400)
     })
   })
 
   describe('POST /api/git/merge', () => {
     it('merges a branch into the current one', async () => {
-      const res = await request(app).post('/api/git/merge').send({ path: mergeOk, branch: 'feature-x' }).end()
+      const res = await request(app).post('/api/git/merge').send({ path: mergeOk, branch: 'feature-x' })
       expect(res.status).toBe(200)
       expect(res.body.merged).toBe(true)
       expect(res.body.conflicted).toBe(false)
@@ -4081,7 +4081,7 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('reports a conflicted merge with the conflict output', async () => {
-      const res = await request(app).post('/api/git/merge').send({ path: mergeConflict, branch: 'feature-x' }).end()
+      const res = await request(app).post('/api/git/merge').send({ path: mergeConflict, branch: 'feature-x' })
       expect(res.status).toBe(200)
       expect(res.body.merged).toBe(false)
       expect(res.body.conflicted).toBe(true)
@@ -4089,21 +4089,21 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('rejects an invalid (option-like) branch with 400', async () => {
-      const res = await request(app).post('/api/git/merge').send({ path: mergeOk, branch: '--all' }).end()
+      const res = await request(app).post('/api/git/merge').send({ path: mergeOk, branch: '--all' })
       expect(res.status).toBe(400)
     })
   })
 
   describe('POST /api/git/rebase', () => {
     it('rebases the current branch onto another', async () => {
-      const res = await request(app).post('/api/git/rebase').send({ path: rebaseOk, branch: 'dev' }).end()
+      const res = await request(app).post('/api/git/rebase').send({ path: rebaseOk, branch: 'dev' })
       expect(res.status).toBe(200)
       expect(res.body.rebased).toBe(true)
       expect(res.body.output).toContain('Successfully rebased')
     })
 
     it('reports a conflicted rebase', async () => {
-      const res = await request(app).post('/api/git/rebase').send({ path: rebaseConflict, branch: 'dev' }).end()
+      const res = await request(app).post('/api/git/rebase').send({ path: rebaseConflict, branch: 'dev' })
       expect(res.status).toBe(200)
       expect(res.body.rebased).toBe(false)
       expect(res.body.conflicted).toBe(true)
@@ -4111,7 +4111,7 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('rejects an invalid branch with 400', async () => {
-      const res = await request(app).post('/api/git/rebase').send({ path: rebaseOk, branch: 'x..y' }).end()
+      const res = await request(app).post('/api/git/rebase').send({ path: rebaseOk, branch: 'x..y' })
       expect(res.status).toBe(400)
     })
   })
@@ -4119,7 +4119,7 @@ describe('git branch/remote/sync operations', () => {
   describe('POST /api/git/rebase-step', () => {
     it('runs abort/continue/skip and records each op', async () => {
       for (const action of ['abort', 'continue', 'skip']) {
-        const res = await request(app).post('/api/git/rebase-step').send({ path: rebaseConflict, action }).end()
+        const res = await request(app).post('/api/git/rebase-step').send({ path: rebaseConflict, action })
         expect(res.status).toBe(200)
         expect(res.body.action).toBe(action)
       }
@@ -4130,7 +4130,7 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('rejects an unknown action with 400', async () => {
-      const res = await request(app).post('/api/git/rebase-step').send({ path: rebaseConflict, action: 'bogus' }).end()
+      const res = await request(app).post('/api/git/rebase-step').send({ path: rebaseConflict, action: 'bogus' })
       expect(res.status).toBe(400)
     })
   })
@@ -4138,8 +4138,8 @@ describe('git branch/remote/sync operations', () => {
   describe('POST /api/git/init', () => {
     it('initializes a non-repo folder and adds an origin remote', async () => {
       const res = await request(app)
-        .post('/api/git/init').end()
-        .send({ path: initTarget, remoteUrl: 'https://github.com/owner/new-repo.git', branch: 'main' }).end()
+        .post('/api/git/init')
+        .send({ path: initTarget, remoteUrl: 'https://github.com/owner/new-repo.git', branch: 'main' })
       expect(res.status).toBe(200)
       expect(res.body.initialized).toBe(true)
       expect(res.body.remoteAdded).toBe(true)
@@ -4150,27 +4150,27 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('refuses to re-initialize an existing repository with 409', async () => {
-      const res = await request(app).post('/api/git/init').send({ path: alreadyRepo }).end()
+      const res = await request(app).post('/api/git/init').send({ path: alreadyRepo })
       expect(res.status).toBe(409)
       expect(res.body.initialized).toBe(false)
     })
 
     it('rejects invalid remote URLs with 400', async () => {
       for (const bad of ['ftp://x/y', 'https://a b/c', 'rm -rf /', 'http://ok.com/x; rm -rf /']) {
-        const res = await request(app).post('/api/git/init').send({ path: initTarget, remoteUrl: bad }).end()
+        const res = await request(app).post('/api/git/init').send({ path: initTarget, remoteUrl: bad })
         expect(res.status).toBe(400)
       }
     })
 
     it('rejects an invalid branch name with 400', async () => {
-      const res = await request(app).post('/api/git/init').send({ path: initTarget, branch: '-bad' }).end()
+      const res = await request(app).post('/api/git/init').send({ path: initTarget, branch: '-bad' })
       expect(res.status).toBe(400)
     })
   })
 
   describe('POST /api/git/push', () => {
     it('pushes the current branch to origin with -u (explicit refspec)', async () => {
-      const res = await request(app).post('/api/git/push').send({ path: mergeOk }).end()
+      const res = await request(app).post('/api/git/push').send({ path: mergeOk })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       // Regression: `git push -u origin` without a refspec fails on branches
@@ -4182,7 +4182,7 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('passes an explicit branch through unchanged', async () => {
-      const res = await request(app).post('/api/git/push').send({ path: mergeOk, branch: 'feature-x' }).end()
+      const res = await request(app).post('/api/git/push').send({ path: mergeOk, branch: 'feature-x' })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       expect(res.body.branch).toBe('feature-x')
@@ -4191,7 +4191,7 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('falls back to a plain push from detached HEAD (no branch name)', async () => {
-      const res = await request(app).post('/api/git/push').send({ path: detachedPush }).end()
+      const res = await request(app).post('/api/git/push').send({ path: detachedPush })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       const log = fs.readFileSync(path.join(detachedPush, '.git', 'op-log'), 'utf-8')
@@ -4199,28 +4199,28 @@ describe('git branch/remote/sync operations', () => {
     })
 
     it('reports an auth failure with success:false and the git output', async () => {
-      const res = await request(app).post('/api/git/push').send({ path: pushFail }).end()
+      const res = await request(app).post('/api/git/push').send({ path: pushFail })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(false)
       expect(res.body.output).toContain('could not read Username')
     })
 
     it('rejects an invalid branch with 400', async () => {
-      const res = await request(app).post('/api/git/push').send({ path: mergeOk, branch: 'a..b' }).end()
+      const res = await request(app).post('/api/git/push').send({ path: mergeOk, branch: 'a..b' })
       expect(res.status).toBe(400)
     })
   })
 
   describe('POST /api/git/pull', () => {
     it('pulls from origin (up to date)', async () => {
-      const res = await request(app).post('/api/git/pull').send({ path: mergeOk }).end()
+      const res = await request(app).post('/api/git/pull').send({ path: mergeOk })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       expect(res.body.output).toContain('Already up to date')
     })
 
     it('reports a conflicted pull', async () => {
-      const res = await request(app).post('/api/git/pull').send({ path: pullConflict }).end()
+      const res = await request(app).post('/api/git/pull').send({ path: pullConflict })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(false)
       expect(res.body.conflicted).toBe(true)
@@ -4229,14 +4229,14 @@ describe('git branch/remote/sync operations', () => {
 
   describe('POST /api/git/fetch', () => {
     it('fetches all remotes', async () => {
-      const res = await request(app).post('/api/git/fetch').send({ path: remoteRepo }).end()
+      const res = await request(app).post('/api/git/fetch').send({ path: remoteRepo })
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       expect(res.body.output).toContain('From github.com')
     })
 
     it('denies paths outside the root with 403', async () => {
-      const res = await request(app).post('/api/git/fetch').send({ path: '/etc' }).end()
+      const res = await request(app).post('/api/git/fetch').send({ path: '/etc' })
       expect(res.status).toBe(403)
     })
   })
@@ -4502,7 +4502,7 @@ describe('file watching & live events', () => {
     // exists; only the suppressed PUT write could produce one.
     const { connected, result } = collectEvents(url, 900)
     await connected
-    const res = await request(app).put('/api/file-content').send({ path: selfWriteFile, content: 'v2\n' }).end()
+    const res = await request(app).put('/api/file-content').send({ path: selfWriteFile, content: 'v2\n' })
     expect(res.status).toBe(200)
     const { payloads } = await result
     expect(sawChange(payloads, selfWriteFile)).toBe(false)
@@ -4511,7 +4511,7 @@ describe('file watching & live events', () => {
   it('watches roots added at runtime via POST /api/roots', async () => {
     const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, lateFile))
     await connected
-    const res = await request(app).post('/api/roots').send({ path: lateRepo }).end()
+    const res = await request(app).post('/api/roots').send({ path: lateRepo })
     expect(res.status).toBe(200)
     await waitForRootWatched(watcher, lateRepo) // subscribed before the write
     fs.appendFileSync(lateFile, 'appended\n')
@@ -4868,7 +4868,7 @@ describe('Terraform graph / drift / registry / cost', () => {
     it('parses terraform graph DOT into nodes and edges', async () => {
       const d = dir('graph')
       fs.mkdirSync(d, { recursive: true })
-      const res = await request(app).post('/api/tf/run').send({ command: 'graph', path: d }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'graph', path: d })
       expect(res.status).toBe(200)
       expect(res.body.command).toBe('graph')
       expect(res.body.exitCode).toBe(0)
@@ -4884,7 +4884,7 @@ describe('Terraform graph / drift / registry / cost', () => {
     it('rejects an unknown command with 400', async () => {
       const d = dir('graph')
       fs.mkdirSync(d, { recursive: true })
-      const res = await request(app).post('/api/tf/run').send({ command: 'destroy-everything', path: d }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'destroy-everything', path: d })
       expect(res.status).toBe(400)
     })
   })
@@ -4893,7 +4893,7 @@ describe('Terraform graph / drift / registry / cost', () => {
     it('reports drifted=true with a summary when the plan detects changes', async () => {
       const d = dir('drift')
       fs.mkdirSync(d, { recursive: true })
-      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d })
       expect(res.status).toBe(200)
       expect(res.body.command).toBe('drift')
       expect(res.body.exitCode).toBe(2)
@@ -4905,7 +4905,7 @@ describe('Terraform graph / drift / registry / cost', () => {
       const d = dir('drift-ok')
       fs.mkdirSync(d, { recursive: true })
       fs.writeFileSync(path.join(d, '.plan-nochanges'), '')
-      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d })
       expect(res.status).toBe(200)
       expect(res.body.exitCode).toBe(0)
       expect(res.body.drifted).toBe(false)
@@ -4915,7 +4915,7 @@ describe('Terraform graph / drift / registry / cost', () => {
       const d = dir('drift-slow')
       fs.mkdirSync(d, { recursive: true })
       fs.writeFileSync(path.join(d, '.slow-plan'), '')
-      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d }).end()
+      const res = await request(app).post('/api/tf/run').send({ command: 'drift', path: d })
       expect(res.status).toBe(200)
       expect(res.body.timedOut).toBe(true)
       expect(res.body.exitCode).toBeNull()
@@ -4926,8 +4926,8 @@ describe('Terraform graph / drift / registry / cost', () => {
   describe('GET /api/tf/registry/module', () => {
     it('proxies the registry and sorts versions newest-first', async () => {
       const res = await request(app)
-        .get('/api/tf/registry/module').end()
-        .query({ ns: 'hashicorp', name: 'consul', provider: 'aws' }).end()
+        .get('/api/tf/registry/module')
+        .query({ ns: 'hashicorp', name: 'consul', provider: 'aws' })
       expect(res.status).toBe(200)
       expect(res.body.namespace).toBe('hashicorp')
       expect(res.body.source).toBe('registry.terraform.io/hashicorp/consul/aws')
@@ -4936,8 +4936,8 @@ describe('Terraform graph / drift / registry / cost', () => {
 
     it('normalizes object-form versions and passes through description + downloads', async () => {
       const res = await request(app)
-        .get('/api/tf/registry/module').end()
-        .query({ ns: 'acme', name: 'widget', provider: 'aws' }).end()
+        .get('/api/tf/registry/module')
+        .query({ ns: 'acme', name: 'widget', provider: 'aws' })
       expect(res.status).toBe(200)
       expect(res.body.description).toBe('A fake widget module for tests')
       expect(res.body.downloads).toBe(123456)
@@ -4947,22 +4947,22 @@ describe('Terraform graph / drift / registry / cost', () => {
 
     it('rejects invalid identifiers with 400 before any upstream call', async () => {
       const res = await request(app)
-        .get('/api/tf/registry/module').end()
-        .query({ ns: '../etc', name: 'consul', provider: 'aws' }).end()
+        .get('/api/tf/registry/module')
+        .query({ ns: '../etc', name: 'consul', provider: 'aws' })
       expect(res.status).toBe(400)
     })
 
     it('maps an upstream 404 to a clean 404', async () => {
       const res = await request(app)
-        .get('/api/tf/registry/module').end()
-        .query({ ns: 'hashicorp', name: 'nope', provider: 'aws' }).end()
+        .get('/api/tf/registry/module')
+        .query({ ns: 'hashicorp', name: 'nope', provider: 'aws' })
       expect(res.status).toBe(404)
     })
   })
 
   describe('cost estimation (infracost)', () => {
     it('reports availability when the binary is on PATH', async () => {
-      const res = await request(app).get('/api/tf/cost-availability').end()
+      const res = await request(app).get('/api/tf/cost-availability')
       expect(res.status).toBe(200)
       expect(res.body.available).toBe(true)
     })
@@ -4970,7 +4970,7 @@ describe('Terraform graph / drift / registry / cost', () => {
     it('runs infracost breakdown and parses resources + total', async () => {
       const d = dir('cost')
       fs.mkdirSync(d, { recursive: true })
-      const res = await request(app).post('/api/tf/cost').send({ path: d }).end()
+      const res = await request(app).post('/api/tf/cost').send({ path: d })
       expect(res.status).toBe(200)
       expect(res.body.exitCode).toBe(0)
       expect(res.body.currencySymbol).toBe('$')
@@ -4982,7 +4982,7 @@ describe('Terraform graph / drift / registry / cost', () => {
       const d = dir('cost-fail')
       fs.mkdirSync(d, { recursive: true })
       fs.writeFileSync(path.join(d, '.infracost-fail'), '')
-      const res = await request(app).post('/api/tf/cost').send({ path: d }).end()
+      const res = await request(app).post('/api/tf/cost').send({ path: d })
       expect(res.status).toBe(200)
       expect(res.body.exitCode).toBe(1)
       expect(res.body.totalMonthlyCost).toBeNull()
@@ -4991,7 +4991,7 @@ describe('Terraform graph / drift / registry / cost', () => {
     })
 
     it('rejects a path outside the allowed roots', async () => {
-      const res = await request(app).post('/api/tf/cost').send({ path: '/etc' }).end()
+      const res = await request(app).post('/api/tf/cost').send({ path: '/etc' })
       expect(res.status).toBe(403)
     })
   })
@@ -5010,7 +5010,7 @@ describe('git credentials (/api/git/credentials*)', () => {
   const storeFile = () => path.join(process.env.TF_CODE_CRED_DIR, 'credentials.enc')
 
   it('reports an empty git credential subset when nothing is stored', async () => {
-    const res = await request(app).get('/api/git/credentials').end()
+    const res = await request(app).get('/api/git/credentials')
     expect(res.status).toBe(200)
     expect(res.headers['cache-control']).toBe('no-store')
     expect(res.body).toEqual({ exists: false, providers: [], unlocked: false, stored: {} })
@@ -5018,7 +5018,7 @@ describe('git credentials (/api/git/credentials*)', () => {
 
   it('rejects git providers on /api/cloud/login (no OAuth for git)', async () => {
     for (const provider of ['github', 'gitlab']) {
-      const res = await request(app).post('/api/cloud/login').send({ provider }).end()
+      const res = await request(app).post('/api/cloud/login').send({ provider })
       expect(res.status).toBe(400)
       expect(res.body.error).toContain('push/pull/fetch')
     }
@@ -5052,7 +5052,7 @@ describe('git credentials (/api/git/credentials*)', () => {
   })
 
   it('reports git providers + stored metadata without secrets', async () => {
-    const res = await request(app).get('/api/git/credentials').end()
+    const res = await request(app).get('/api/git/credentials')
     expect(res.status).toBe(200)
     expect(res.body.exists).toBe(true)
     expect([...res.body.providers].sort()).toEqual(['github', 'gitlab'])
@@ -5060,7 +5060,7 @@ describe('git credentials (/api/git/credentials*)', () => {
 
     // Metadata stays readable while locked (and across restarts): no secrets.
     await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
-    const locked = await request(app).get('/api/git/credentials').end()
+    const locked = await request(app).get('/api/git/credentials')
     expect(locked.body.unlocked).toBe(false)
     expect(locked.body.stored.github).toEqual({ username: 'octo', host: 'github.com', hasToken: true })
     expect(JSON.stringify(locked.body)).not.toContain(GH_TOKEN)
@@ -5128,7 +5128,7 @@ describe('git credentials (/api/git/credentials*)', () => {
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ login: 'octo' }) })
     }
     try {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 'inline-tok' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 'inline-tok' })
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ ok: true, provider: 'github', host: 'github.com', identity: 'octo' })
       // github.com's API lives on api.github.com — /api/v3 on the web host 404s.
@@ -5147,7 +5147,7 @@ describe('git credentials (/api/git/credentials*)', () => {
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ login: 'ghe' }) })
     }
     try {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 't', host: 'ghe.example.com' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 't', host: 'ghe.example.com' })
       expect(res.status).toBe(200)
       expect(calls[0]).toBe('https://ghe.example.com/api/v3/user')
     } finally {
@@ -5164,7 +5164,7 @@ describe('git credentials (/api/git/credentials*)', () => {
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ username: 'gl-user' }) })
     }
     try {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'gitlab' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'gitlab' })
       expect(res.status).toBe(200)
       expect(res.body.identity).toBe('gl-user')
       expect(res.body.host).toBe('gitlab.example.com')
@@ -5181,7 +5181,7 @@ describe('git credentials (/api/git/credentials*)', () => {
     const realFetch = globalThis.fetch
     globalThis.fetch = () => { called = true; throw new Error('unexpected network call') }
     try {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', host: 'other.example' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', host: 'other.example' })
       expect(res.status).toBe(400)
       expect(called).toBe(false)
     } finally {
@@ -5191,7 +5191,7 @@ describe('git credentials (/api/git/credentials*)', () => {
 
   it('rejects hosts containing a URL, userinfo, or a path', async () => {
     for (const host of ['https://github.com', 'trusted.example@evil.example', 'example.com/path']) {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', host, token: 'dummy' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', host, token: 'dummy' })
       expect(res.status).toBe(400)
     }
   })
@@ -5200,7 +5200,7 @@ describe('git credentials (/api/git/credentials*)', () => {
     const realFetch = globalThis.fetch
     globalThis.fetch = () => Promise.resolve({ ok: false, status: 401, json: () => Promise.reject(new Error('no body')) })
     try {
-      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 'bad-tok' }).end()
+      const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github', token: 'bad-tok' })
       expect(res.status).toBe(401)
       expect(res.body.error).toContain('Authentication rejected by GitHub')
     } finally {
@@ -5210,13 +5210,13 @@ describe('git credentials (/api/git/credentials*)', () => {
 
   it('requires the store to be unlocked when testing stored credentials', async () => {
     await request(app).post('/api/cloud/credentials').send({ action: 'lock' })
-    const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github' }).end()
+    const res = await request(app).post('/api/git/credentials/test').send({ provider: 'github' })
     expect(res.status).toBe(401)
     expect(res.body.error).toContain('unlock the store')
   })
 
   it('rejects an unknown provider on the test endpoint', async () => {
-    const res = await request(app).post('/api/git/credentials/test').send({ provider: 'bitbucket' }).end()
+    const res = await request(app).post('/api/git/credentials/test').send({ provider: 'bitbucket' })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('github, gitlab')
   })
@@ -5228,7 +5228,7 @@ describe('git credentials (/api/git/credentials*)', () => {
     const previousPath = process.env.PATH
     process.env.PATH = blocked
     try {
-      const res = await request(app).post('/api/git/push').send({ path: root, branch: 'main' }).end()
+      const res = await request(app).post('/api/git/push').send({ path: root, branch: 'main' })
       expect(res.status).toBe(500)
       expect(res.body.error).toBe('git push failed')
     } finally {
@@ -5242,7 +5242,7 @@ describe('git credentials (/api/git/credentials*)', () => {
     fs.mkdirSync(path.join(d, '.git'), { recursive: true })
     const run = async (prompt) => {
       fs.writeFileSync(path.join(d, '.git', 'askpass-prompt'), prompt)
-      const result = await request(app).post('/api/git/push').send({ path: d }).end()
+      const result = await request(app).post('/api/git/push').send({ path: d })
       expect(result.status).toBe(200)
       return {
         code: Number(fs.readFileSync(path.join(d, '.git', 'askpass-code'), 'utf-8').trim()),
@@ -5261,7 +5261,7 @@ describe('git credentials (/api/git/credentials*)', () => {
       action: 'update', passphrase: PASS, credentials: { github: { username: 'new-user' } }
     })
     expect(res.status).toBe(200)
-    const status = await request(app).get('/api/git/credentials').end()
+    const status = await request(app).get('/api/git/credentials')
     expect(status.body.stored.github).toEqual({ username: 'new-user', host: 'github.com', hasToken: true })
   })
 
@@ -5275,14 +5275,14 @@ describe('git credentials (/api/git/credentials*)', () => {
     })
     expect(removed.status).toBe(200)
     expect(removed.body.providers).toEqual(['aws'])
-    const status = await request(app).get('/api/cloud/status').end()
+    const status = await request(app).get('/api/cloud/status')
     expect(status.body.details.aws.accessKeyId).toBe('DUMMY-AWS')
   })
 
   it('cleans up the store', async () => {
-    const res = await request(app).post('/api/cloud/credentials').send({ action: 'delete', passphrase: PASS }).end()
+    const res = await request(app).post('/api/cloud/credentials').send({ action: 'delete', passphrase: PASS })
     expect(res.status).toBe(200)
-    const status = await request(app).get('/api/git/credentials').end()
+    const status = await request(app).get('/api/git/credentials')
     expect(status.body.exists).toBe(false)
   })
 })
@@ -5330,7 +5330,7 @@ describe('shared busy lock between terraform and git', () => {
       const subB = path.join(repoRoot, 'sub-b')
       const held = await holdPlan(subB)
       try {
-        const res = await request(app).post('/api/git/branch').send({ path: subA, name: 'feature', from: 'other-ref', switch: true }).end()
+        const res = await request(app).post('/api/git/branch').send({ path: subA, name: 'feature', from: 'other-ref', switch: true })
         expect(res.status).toBe(409)
         expect(res.body.error).toContain('terraform')
         // The blocked branch creation must not have reached git itself.
@@ -5348,7 +5348,7 @@ describe('shared busy lock between terraform and git', () => {
       const sendBranch = () => request(app).post('/api/git/branch').send({ path: subA, name: 'feature', from: 'other-ref', switch: true })
       const held = await holdGitOp(subA, 'checkout', sendBranch)
       try {
-        const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: subB }).end()
+        const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: subB })
         expect(res.status).toBe(409)
         expect(res.body.error).toContain('git')
         // The blocked plan must not have reached terraform itself.
@@ -5370,7 +5370,7 @@ describe('shared busy lock between terraform and git', () => {
       const held = await holdPlan(dir)
       try {
         // switch:false only creates a ref; the per-directory lock still applies.
-        const res = await request(app).post('/api/git/branch').send({ path: dir, name: 'plain', from: 'main' }).end()
+        const res = await request(app).post('/api/git/branch').send({ path: dir, name: 'plain', from: 'main' })
         expect(res.status).toBe(409)
         expect(fs.existsSync(path.join(dir, '.git', 'op-log'))).toBe(false)
       } finally {
@@ -5384,10 +5384,10 @@ describe('shared busy lock between terraform and git', () => {
       fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
       fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "s" "t" {}\n')
       fs.writeFileSync(path.join(dir, '.git', 'checkout-fail'), '')
-      const res = await request(app).post('/api/git/branch').send({ path: dir, name: 'doomed', switch: true }).end()
+      const res = await request(app).post('/api/git/branch').send({ path: dir, name: 'doomed', switch: true })
       expect(res.status).toBe(400)
       // The failed command must not leave the directory locked.
-      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(followUp.status).toBe(200)
     })
   })
@@ -5395,12 +5395,12 @@ describe('shared busy lock between terraform and git', () => {
   describe('working-tree root resolution failures', () => {
     // Every operation that can rewrite the working tree, with its request.
     const ops = [
-      ['checkout', (d) => request(app).post('/api/git/checkout').send({ path: d, ref: 'other' }).end()],
-      ['merge', (d) => request(app).post('/api/git/merge').send({ path: d, branch: 'other' }).end()],
-      ['pull', (d) => request(app).post('/api/git/pull').send({ path: d }).end()],
-      ['rebase', (d) => request(app).post('/api/git/rebase').send({ path: d, branch: 'other' }).end()],
-      ['rebase-step', (d) => request(app).post('/api/git/rebase-step').send({ path: d, action: 'continue' }).end()],
-      ['branch switch:true', (d) => request(app).post('/api/git/branch').send({ path: d, name: 'nb', switch: true }).end()],
+      ['checkout', (d) => request(app).post('/api/git/checkout').send({ path: d, ref: 'other' })],
+      ['merge', (d) => request(app).post('/api/git/merge').send({ path: d, branch: 'other' })],
+      ['pull', (d) => request(app).post('/api/git/pull').send({ path: d })],
+      ['rebase', (d) => request(app).post('/api/git/rebase').send({ path: d, branch: 'other' })],
+      ['rebase-step', (d) => request(app).post('/api/git/rebase-step').send({ path: d, action: 'continue' })],
+      ['branch switch:true', (d) => request(app).post('/api/git/branch').send({ path: d, name: 'nb', switch: true })],
     ]
     const slug = (label) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
@@ -5421,7 +5421,7 @@ describe('shared busy lock between terraform and git', () => {
       expect(fs.existsSync(path.join(dir, '.git', 'op-log'))).toBe(false)
       clear()
       // A subsequent valid operation is not left blocked.
-      const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+      const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
       expect(followUp.status).toBe(200)
     }
 
@@ -5496,7 +5496,7 @@ describe('shared busy lock between terraform and git', () => {
     it('still allows git init in a new non-repository directory', async () => {
       const dir = tfDir('init-after-root-fail')
       fs.mkdirSync(dir) // no .git at all: root lookup would fail, but init is exempt
-      const res = await request(app).post('/api/git/init').send({ path: dir }).end()
+      const res = await request(app).post('/api/git/init').send({ path: dir })
       expect(res.status).toBe(200)
       expect(fs.existsSync(path.join(dir, '.git'))).toBe(true)
     })
@@ -5511,7 +5511,7 @@ describe('shared busy lock between terraform and git', () => {
       const held = await holdPlan(project)
       try {
         // The scope must keep the trailing space to match the terraform lock.
-        const res = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' }).end()
+        const res = await request(app).post('/api/git/checkout').send({ path: repoRoot, ref: 'other' })
         expect(res.status).toBe(409)
         expect(res.body.error).toContain('terraform')
       } finally {
@@ -5532,7 +5532,7 @@ describe('shared busy lock between terraform and git', () => {
     it('blocks run-stream and plan-json while a plan is in flight', async () => {
       const dir = planDir('shared-lock-tf')
       // First get a valid preview id from an un-gated plan.
-      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(first.status).toBe(200)
       const previewId = first.body.previewId
       expect(previewId).toMatch(/^[a-f0-9]{32}$/)
@@ -5541,9 +5541,9 @@ describe('shared busy lock between terraform and git', () => {
       const plan = request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).then(r => r)
       await waitForMarker(path.join(dir, '.plan-ready'))
       try {
-        const streamed = await request(app).get('/api/tf/run-stream').query({ command: 'plan', path: dir }).end()
+        const streamed = await request(app).get('/api/tf/run-stream').query({ command: 'plan', path: dir })
         expect(streamed.status).toBe(409)
-        const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId }).end()
+        const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId })
         expect(json.status).toBe(409)
         expect(json.body.error).toContain('terraform')
       } finally {
@@ -5554,13 +5554,13 @@ describe('shared busy lock between terraform and git', () => {
 
     it('blocks a git checkout while plan-json is in flight', async () => {
       const dir = planDir('shared-lock-pj')
-      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(first.status).toBe(200)
       execFileSync('mkfifo', [path.join(dir, '.plan-gate')])
       const json = request(app).post('/api/tf/plan-json').send({ path: dir, previewId: first.body.previewId }).then(r => r)
       await waitForMarker(path.join(dir, '.plan-ready'))
       try {
-        const checkout = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+        const checkout = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
         expect(checkout.status).toBe(409)
         expect(checkout.body.error).toContain('terraform')
         expect(fs.existsSync(path.join(dir, '.git', 'op-log'))).toBe(false)
@@ -5575,7 +5575,7 @@ describe('shared busy lock between terraform and git', () => {
 
     it('releases the plan-json lock when temporary cleanup fails', async () => {
       const dir = planDir('shared-lock-cleanup')
-      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(first.status).toBe(200)
 
       const before = fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('terracode-plan-'))
@@ -5587,7 +5587,7 @@ describe('shared busy lock between terraform and git', () => {
         return originalRmSync(target, options)
       })
       try {
-        const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: first.body.previewId }).end()
+        const json = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: first.body.previewId })
         // The successful response is preserved even though cleanup failed.
         expect(json.status).toBe(200)
         expect(JSON.parse(json.body.rawJson).format_version).toBe('1.0')
@@ -5600,25 +5600,25 @@ describe('shared busy lock between terraform and git', () => {
       expect(leftovers.length).toBe(1) // proves rmSync really failed for the server
       for (const name of leftovers) fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true })
       // The lock was released despite the cleanup failure.
-      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(followUp.status).toBe(200)
     })
 
     it('answers an error and releases the lock when writing the private plan fails', async () => {
       const dir = planDir('shared-lock-writefail')
-      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const first = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(first.status).toBe(200)
 
       const spy = vi.spyOn(fs, 'mkdtempSync').mockImplementation(() => { throw new Error('simulated mkdtemp failure') })
       try {
-        const res = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: first.body.previewId }).end()
+        const res = await request(app).post('/api/tf/plan-json').send({ path: dir, previewId: first.body.previewId })
         expect(res.status).toBe(500)
         expect(res.body.error).toContain('Could not render the saved plan as JSON')
       } finally {
         spy.mockRestore()
       }
       // The failed request must not leave the directory locked.
-      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+      const followUp = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
       expect(followUp.status).toBe(200)
     })
 
@@ -5626,11 +5626,11 @@ describe('shared busy lock between terraform and git', () => {
       const dir = planDir('lock-failed-cmd')
       fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "bad" "x" {}\nINVALID\n')
       try {
-        const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir }).end()
+        const res = await request(app).post('/api/tf/run').send({ command: 'validate', path: dir })
         expect(res.status).toBe(200)
         expect(res.body.exitCode).toBe(1)
         // The failed command must not leave the directory locked.
-        const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+        const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
         expect(followUp.status).toBe(200)
       } finally {
         fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "s" "t" {}\n')
@@ -5641,11 +5641,11 @@ describe('shared busy lock between terraform and git', () => {
       const dir = planDir('lock-timeout')
       fs.writeFileSync(path.join(dir, '.slow-plan'), '')
       try {
-        const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir }).end()
+        const res = await request(app).post('/api/tf/run').send({ command: 'plan', path: dir })
         expect(res.status).toBe(200)
         expect(res.body.timedOut).toBe(true)
         // The killed plan must not leave the directory locked.
-        const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+        const followUp = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
         expect(followUp.status).toBe(200)
       } finally {
         fs.rmSync(path.join(dir, '.slow-plan'), { force: true })
@@ -5665,14 +5665,14 @@ describe('shared busy lock between terraform and git', () => {
         await waitForMarker(path.join(dir, '.plan-ready')) // plan in flight, lock held
         req.destroy() // disconnect the streaming client mid-run
 
-        const blocked = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+        const blocked = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
         expect(blocked.status).toBe(409) // lock kept while the process still runs
 
         fs.writeFileSync(path.join(dir, '.plan-gate'), 'continue\n')
         // Wait until the plan finishes and releases the lock (bounded probe loop).
         let released = false
         for (let i = 0; i < 50 && !released; i++) {
-          const probe = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' }).end()
+          const probe = await request(app).post('/api/git/checkout').send({ path: dir, ref: 'other' })
           if (probe.status === 200) released = true
           else await new Promise(resolve => setTimeout(resolve, 100))
         }
@@ -5690,7 +5690,7 @@ describe('shared busy lock between terraform and git', () => {
       fs.writeFileSync(path.join(repoRoot, 'main.tf'), 'resource "s" "t" {}\n')
       const held = await holdPlan(repoRoot)
       try {
-        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoRoot, 'infra'), ref: 'other' }).end()
+        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoRoot, 'infra'), ref: 'other' })
         expect(res.status).toBe(409)
         expect(res.body.error).toContain('terraform')
       } finally {
@@ -5704,7 +5704,7 @@ describe('shared busy lock between terraform and git', () => {
       const repoB = makeRepo('boundary-repo-b', ['proj'])
       const held = await holdPlan(path.join(repoA, 'proj'))
       try {
-        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoB, 'proj'), ref: 'other' }).end()
+        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoB, 'proj'), ref: 'other' })
         expect(res.status).toBe(200)
         // The independent repository's git was actually invoked.
         expect(fs.readFileSync(path.join(repoB, 'proj', '.git', 'op-log'), 'utf-8').split('\n')).toContain('checkout other')
@@ -5728,7 +5728,7 @@ describe('shared busy lock between terraform and git', () => {
       const held = await holdPlan(project)
       try {
         // Request via the canonical root; scope resolves alias -> realRoot.
-        const res = await request(app).post('/api/git/checkout').send({ path: realRoot, ref: 'other' }).end()
+        const res = await request(app).post('/api/git/checkout').send({ path: realRoot, ref: 'other' })
         expect(res.status).toBe(409)
         expect(res.body.error).toContain('terraform')
       } finally {
@@ -5742,7 +5742,7 @@ describe('shared busy lock between terraform and git', () => {
       const repoB = makeRepo('boundary-similar-ab', ['proj']) // name extends repo A's
       const held = await holdPlan(path.join(repoA, 'proj'))
       try {
-        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoB, 'proj'), ref: 'other' }).end()
+        const res = await request(app).post('/api/git/checkout').send({ path: path.join(repoB, 'proj'), ref: 'other' })
         expect(res.status).toBe(200)
       } finally {
         held.release()
@@ -5792,7 +5792,7 @@ describe('selective commits with real Git', () => {
     fs.writeFileSync(path.join(dir, 'tf.plan'), 'unselected plan\n')
     git(dir, ['add', 'staged.txt'])
     fs.writeFileSync(path.join(dir, 'staged.txt'), 'unstaged after staging\n')
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'selected', files: ['modules-registry.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'selected', files: ['modules-registry.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-only', 'HEAD'])).toBe('modules-registry.tf')
@@ -5811,7 +5811,7 @@ describe('selective commits with real Git', () => {
     const before = git(dir, ['rev-parse', 'HEAD'])
     fs.writeFileSync(path.join(dir, 'staged.txt'), 'other change\n')
     git(dir, ['add', 'staged.txt'])
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'selected', files: ['selected.txt'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'selected', files: ['selected.txt'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(false)
     expect(git(dir, ['rev-parse', 'HEAD'])).toBe(before)
@@ -5821,7 +5821,7 @@ describe('selective commits with real Git', () => {
   it('rejects a malformed explicit file list without staging anything', async () => {
     const dir = makeRepo()
     fs.writeFileSync(path.join(dir, 'new.txt'), 'untracked\n')
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'invalid', files: null }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'invalid', files: null })
     expect(res.status).toBe(400)
     expect(git(dir, ['status', '--porcelain'])).toBe('?? new.txt')
   })
@@ -5831,7 +5831,7 @@ describe('selective commits with real Git', () => {
     fs.writeFileSync(path.join(dir, 'selected.tf'), 'selected\n')
     fs.writeFileSync(path.join(dir, 'staged.tf'), 'staged\n')
     git(dir, ['add', 'staged.tf'])
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'initial', files: ['selected.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'initial', files: ['selected.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-only', 'HEAD'])).toBe('selected.tf')
@@ -5842,7 +5842,7 @@ describe('selective commits with real Git', () => {
     const dir = makeRepo()
     fs.writeFileSync(path.join(dir, '*.tf'), 'selected\n')
     fs.writeFileSync(path.join(dir, 'other.tf'), 'untracked\n')
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'literal', files: ['*.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'literal', files: ['*.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-only', 'HEAD'])).toBe('*.tf')
@@ -5858,7 +5858,7 @@ describe('selective commits with real Git', () => {
     fs.rmSync(path.join(dir, 'delete.tf'))
     fs.writeFileSync(path.join(dir, 'staged.tf'), 'other change\n')
     git(dir, ['add', 'staged.tf'])
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'delete', files: ['delete.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'delete', files: ['delete.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-status', 'HEAD'])).toBe('D\tdelete.tf')
@@ -5874,7 +5874,7 @@ describe('selective commits with real Git', () => {
     git(dir, ['mv', 'old.tf', 'new.tf'])
     fs.writeFileSync(path.join(dir, 'staged.tf'), 'other change\n')
     git(dir, ['add', 'staged.tf'])
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'rename', files: ['old.tf', 'new.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'rename', files: ['old.tf', 'new.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-status', 'HEAD'])).toBe('R100\told.tf\tnew.tf')
@@ -5887,7 +5887,7 @@ describe('selective commits with real Git', () => {
     git(dir, ['add', '.'])
     git(dir, ['commit', '-qm', 'initial'])
     git(dir, ['rm', '-q', 'delete.tf'])
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'delete', files: ['delete.tf'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'delete', files: ['delete.tf'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-status', 'HEAD'])).toBe('D\tdelete.tf')
@@ -5898,7 +5898,7 @@ describe('selective commits with real Git', () => {
     fs.mkdirSync(path.join(dir, 'aws', 'bucket'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'aws', 'bucket', 'modules-registry.tf'), 'module\n')
     fs.writeFileSync(path.join(dir, '.terraform-version'), '1.4.0\n')
-    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'directory', files: ['aws/'] }).end()
+    const res = await request(app).post('/api/git/commit').send({ path: dir, message: 'directory', files: ['aws/'] })
     expect(res.status).toBe(200)
     expect(res.body.committed).toBe(true)
     expect(git(dir, ['show', '--format=', '--name-only', 'HEAD'])).toBe('aws/bucket/modules-registry.tf')
@@ -5960,7 +5960,7 @@ describe('shared lock with real Git (no remote)', () => {
     const plan = request(app).post('/api/tf/run').send({ command: 'plan', path: infra }).then(r => r)
     await waitForMarker(path.join(infra, '.plan-ready'))
     try {
-      const res = await request(app).post('/api/git/branch').send({ path: repo, name: 'new-branch', from: 'other', switch: true }).end()
+      const res = await request(app).post('/api/git/branch').send({ path: repo, name: 'new-branch', from: 'other', switch: true })
       expect(res.status).toBe(409)
       // HEAD and file content are untouched while the plan is held.
       expect(realGit(repo, ['rev-parse', 'HEAD'])).toBe(headBefore)
@@ -5971,7 +5971,7 @@ describe('shared lock with real Git (no remote)', () => {
     await plan
 
     // After the plan finishes, the same request succeeds and switches content.
-    const done = await request(app).post('/api/git/branch').send({ path: repo, name: 'new-branch', from: 'other', switch: true }).end()
+    const done = await request(app).post('/api/git/branch').send({ path: repo, name: 'new-branch', from: 'other', switch: true })
     expect(done.status).toBe(200)
     expect(done.body).toEqual({ created: 'new-branch', switched: true })
     expect(realGit(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('new-branch')
@@ -6117,10 +6117,10 @@ describe('terminal (/api/terminal/*)', () => {
       expect(res.status).toBe(401)
     }
     // A permitted CORS preflight is answered without creating a session.
-    const preflight = await request(app).options('/api/terminal/sessions').end()
-      .set('Origin', 'http://localhost:5173').end()
-      .set('Access-Control-Request-Method', 'POST').end()
-      .set('Access-Control-Request-Headers', 'content-type,x-terracode-token').end()
+    const preflight = await request(app).options('/api/terminal/sessions')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,x-terracode-token')
     expect(preflight.status).toBe(204)
     expect((await listSessions()).length).toBe(0)
   })
@@ -6405,7 +6405,7 @@ describe('terminal (/api/terminal/*)', () => {
     // activates an AWS session, exactly like the UI login flow.
     const created = await request(app).post('/api/cloud/credentials').send({ action: 'create', passphrase: 'terminal-creds-pass', credentials: { aws: { accessKeyId: 'AKIATERMINAL01', secretAccessKey: 'term-secret-key', sessionToken: '', region: '' } } })
     expect(created.status).toBe(200)
-    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' }).end()
+    const login = await request(app).post('/api/cloud/login').send({ provider: 'aws' })
     expect(login.status).toBe(200)
 
     const dumpFile = path.join(root, '.term-cred-dump')
