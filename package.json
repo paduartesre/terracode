@@ -54,9 +54,11 @@
     "jsdom": "^31.0.1",
     "oxlint": "^1.88.0",
     "postject": "1.0.0-alpha.6",
-    "supertest": "^7.3.1",
     "typescript": "~6.0.3",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/838c9d791cbd0e7c92e858f71ae38f6597416c09"
   }
 }
