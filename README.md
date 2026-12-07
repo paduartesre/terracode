@@ -1,5 +1,6 @@
 # TerraCode — Community Edition
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode?ref=badge_shield)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode?ref=badge_shield&issueType=security)
 
 
 [Português (Brasil)](README.pt-BR.md) · [GitHub](https://github.com/paduartesre/terracode) · [Project website](https://terracodeiac.com) · [Contact](https://terracodeiac.com/#contact)
