@@ -7,10 +7,10 @@
   "homepage": "https://terracodeiac.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/paduartesre/terracode.git"
+    "url": "git+https://github.com/terracodeiac/terracode.git"
   },
   "bugs": {
-    "url": "https://github.com/paduartesre/terracode/issues"
+    "url": "https://github.com/terracodeiac/terracode/issues"
   },
   "type": "module",
   "scripts": {

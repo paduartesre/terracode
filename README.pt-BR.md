@@ -1,12 +1,12 @@
 # TerraCode — edição comunitária
 
-[English](README.md) · [GitHub](https://github.com/paduartesre/terracode) · [Site do projeto](https://terracodeiac.com) · [Contato](https://terracodeiac.com/#contact)
+[English](README.md) · [GitHub](https://github.com/terracodeiac/terracode) · [Site do projeto](https://terracodeiac.com) · [Contato](https://terracodeiac.com/#contact)
 
 Workspace local para editar configurações, executar Terraform e acompanhar Git e infraestrutura na mesma interface.
 
 O TerraCode usa um frontend React no navegador e um backend Node.js na sua máquina. Os comandos são executados pelas suas instalações locais de Terraform, Git e, quando necessário, das CLIs de nuvem. O site de apresentação não executa esses comandos.
 
-> A edição comunitária do TerraCode é software livre sob a [GNU AGPLv3](LICENSE). Código, issues e contribuições são mantidos em [paduartesre/terracode](https://github.com/paduartesre/terracode).
+> A edição comunitária do TerraCode é software livre sob a [GNU AGPLv3](LICENSE). Código, issues e contribuições são mantidos em [terracodeiac/terracode](https://github.com/terracodeiac/terracode).
 
 ## 1. Pré-requisitos
 
@@ -37,7 +37,7 @@ AWS CLI (`aws`), Azure CLI (`az`) ou Google Cloud CLI (`gcloud`) só são necess
 No diretório em que você guarda seus projetos:
 
 ```bash
-git clone https://github.com/paduartesre/terracode.git
+git clone https://github.com/terracodeiac/terracode.git
 cd terracode
 npm ci
 npm start
@@ -45,7 +45,7 @@ npm start
 
 Clone o repositório com os comandos acima. Não inclua tokens na URL do repositório.
 
-Prefere um executável? Os pacotes serão disponibilizados em [GitHub Releases](https://github.com/paduartesre/terracode/releases) após validação e publicação. Confira o sistema operacional, a arquitetura, as instruções e a versão correspondente do código em cada release; ainda não há promessa de executável para todas as plataformas.
+Prefere um executável? Os pacotes serão disponibilizados em [GitHub Releases](https://github.com/terracodeiac/terracode/releases) após validação e publicação. Confira o sistema operacional, a arquitetura, as instruções e a versão correspondente do código em cada release; ainda não há promessa de executável para todas as plataformas.
 
 `npm ci` usa o `package-lock.json`. `npm start` inicia dois processos no mesmo terminal:
 
@@ -207,11 +207,11 @@ npx vitest run --config vitest.server.config.mts
 
 ## 10. Participar e obter ajuda
 
-Use o TerraCode, relate problemas, faça fork e proponha melhorias pelo [GitHub](https://github.com/paduartesre/terracode). Consulte o fluxo em [CONTRIBUTING.md](CONTRIBUTING.md). A participação na comunidade não exige seleção nem convite.
+Use o TerraCode, relate problemas, faça fork e proponha melhorias pelo [GitHub](https://github.com/terracodeiac/terracode). Consulte o fluxo em [CONTRIBUTING.md](CONTRIBUTING.md). A participação na comunidade não exige seleção nem convite.
 
 A participação na comunidade é voluntária, gratuita e sem remuneração.
 
-Ao relatar um problema, informe sistema operacional, método de instalação, versão ou commit do TerraCode, versão do Terraform, versão do Node se executar pelo código, passos para reproduzir, resultado esperado e mensagem de erro sem segredos. Use as [issues do GitHub](https://github.com/paduartesre/terracode/issues) para problemas reproduzíveis. Para relatos sensíveis ou contato direto, fale com Pedro Duarte pelo e-mail [pedroduarte@terracodeiac.com](mailto:pedroduarte@terracodeiac.com), pelo [site](https://terracodeiac.com/#contact) ou pelo [LinkedIn](https://www.linkedin.com/in/duarpadevops).
+Ao relatar um problema, informe sistema operacional, método de instalação, versão ou commit do TerraCode, versão do Terraform, versão do Node se executar pelo código, passos para reproduzir, resultado esperado e mensagem de erro sem segredos. Use as [issues do GitHub](https://github.com/terracodeiac/terracode/issues) para problemas reproduzíveis. Para relatos sensíveis ou contato direto, fale com Pedro Duarte pelo e-mail [pedroduarte@terracodeiac.com](mailto:pedroduarte@terracodeiac.com), pelo [site](https://terracodeiac.com/#contact) ou pelo [LinkedIn](https://www.linkedin.com/in/duarpadevops).
 
 A edição comunitária é destinada ao uso local. SaaS empresarial, provisionamento de pipelines, governança multiusuário e integrações empresariais de segurança são planos de evolução, não recursos disponíveis nesta versão.
 

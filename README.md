@@ -3,13 +3,13 @@
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fpaduartesre%2Fterracode?ref=badge_shield&issueType=security)
 
 
-[Português (Brasil)](README.pt-BR.md) · [GitHub](https://github.com/paduartesre/terracode) · [Project website](https://terracodeiac.com) · [Contact](https://terracodeiac.com/#contact)
+[Português (Brasil)](README.pt-BR.md) · [GitHub](https://github.com/terracodeiac/terracode) · [Project website](https://terracodeiac.com) · [Contact](https://terracodeiac.com/#contact)
 
 A local workspace for editing configuration, running Terraform, and inspecting Git changes and infrastructure in one interface.
 
 TerraCode runs a React frontend in your browser and a Node.js backend on your machine. Commands use your local Terraform, Git, and, when needed, cloud CLI installations. The presentation website does not execute these commands.
 
-> TerraCode Community Edition is free software under [GNU AGPLv3](LICENSE). Source code, issues and contributions are maintained at [paduartesre/terracode](https://github.com/paduartesre/terracode).
+> TerraCode Community Edition is free software under [GNU AGPLv3](LICENSE). Source code, issues and contributions are maintained at [terracodeiac/terracode](https://github.com/terracodeiac/terracode).
 
 ## 1. Prerequisites
 
@@ -40,7 +40,7 @@ AWS CLI (`aws`), Azure CLI (`az`), and Google Cloud CLI (`gcloud`) are only requ
 From the directory where you keep your projects:
 
 ```bash
-git clone https://github.com/paduartesre/terracode.git
+git clone https://github.com/terracodeiac/terracode.git
 cd terracode
 npm ci
 npm start
@@ -48,7 +48,7 @@ npm start
 
 Clone the repository using the commands above. Do not embed tokens in the repository URL.
 
-Prefer an executable? Packages will be listed under [GitHub Releases](https://github.com/paduartesre/terracode/releases) once validated and published. Check each release's supported operating system, architecture, instructions, and corresponding source version; an executable is not yet promised for every platform.
+Prefer an executable? Packages will be listed under [GitHub Releases](https://github.com/terracodeiac/terracode/releases) once validated and published. Check each release's supported operating system, architecture, instructions, and corresponding source version; an executable is not yet promised for every platform.
 
 `npm ci` installs the dependencies from `package-lock.json`. `npm start` launches two processes in the same terminal:
 
@@ -210,11 +210,11 @@ npx vitest run --config vitest.server.config.mts
 
 ## 10. Participate and get help
 
-Use TerraCode, report issues, fork it, and propose improvements through [GitHub](https://github.com/paduartesre/terracode). See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow. No selection or invitation is required for community participation.
+Use TerraCode, report issues, fork it, and propose improvements through [GitHub](https://github.com/terracodeiac/terracode). See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow. No selection or invitation is required for community participation.
 
 Community participation is voluntary, free of charge, and unpaid.
 
-When reporting an issue, include your operating system, installation method, TerraCode version or commit, Terraform version, Node version if running from source, reproduction steps, expected behavior, and a sanitized error message. Use [GitHub issues](https://github.com/paduartesre/terracode/issues) for reproducible problems. For sensitive reports or direct inquiries, contact Pedro Duarte through [pedroduarte@terracodeiac.com](mailto:pedroduarte@terracodeiac.com), the [website](https://terracodeiac.com/#contact), or [LinkedIn](https://www.linkedin.com/in/duarpadevops).
+When reporting an issue, include your operating system, installation method, TerraCode version or commit, Terraform version, Node version if running from source, reproduction steps, expected behavior, and a sanitized error message. Use [GitHub issues](https://github.com/terracodeiac/terracode/issues) for reproducible problems. For sensitive reports or direct inquiries, contact Pedro Duarte through [pedroduarte@terracodeiac.com](mailto:pedroduarte@terracodeiac.com), the [website](https://terracodeiac.com/#contact), or [LinkedIn](https://www.linkedin.com/in/duarpadevops).
 
 The Community Edition is intended for local use. Enterprise SaaS, pipeline provisioning, multiuser governance, and enterprise security integrations are planned directions, not features available in this edition.
 
