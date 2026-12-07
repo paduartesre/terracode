@@ -20,8 +20,8 @@ const run = (command, args) => {
 };
 const sourceCommit = process.env.PILOT_SOURCE_COMMIT || spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
 if (!/^[a-f0-9]{40}$/.test(sourceCommit)) throw new Error('Set PILOT_SOURCE_COMMIT to the full source commit SHA.');
-const sourceUrl = 'https://github.com/paduartesre/terracode/tree/' + sourceCommit;
-const buildInstructionsUrl = 'https://github.com/paduartesre/terracode/blob/' + sourceCommit + '/docs/PILOT-BUILD.md';
+const sourceUrl = 'https://github.com/terracodeiac/terracode/tree/' + sourceCommit;
+const buildInstructionsUrl = 'https://github.com/terracodeiac/terracode/blob/' + sourceCommit + '/docs/PILOT-BUILD.md';
 const nodeLicensePath = process.env.NODE_LICENSE_FILE;
 if (!nodeLicensePath) throw new Error('Set NODE_LICENSE_FILE to the matching Node.js distribution LICENSE file.');
 const nodeLicense = await fs.readFile(nodeLicensePath, 'utf8');

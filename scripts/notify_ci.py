@@ -14,7 +14,7 @@ import zipfile
 from email.message import EmailMessage
 from pathlib import Path
 
-REPOSITORY = "paduartesre/terracode"
+REPOSITORY = "terracodeiac/terracode"
 RECIPIENT = "pedroduarte@terracodeiac.com"
 MAX_ZIP_BYTES = 262144
 MAX_REPORT_BYTES = 65536

@@ -36,7 +36,7 @@ class NotificationSafetyTests(unittest.TestCase):
         self.assertEqual(message["To"], RECIPIENT)
         self.assertIsNone(message["Bcc"])
         self.assertIn("PR #8", message["Subject"])
-        self.assertIn("https://github.com/paduartesre/terracode/actions/runs/12", message.get_content())
+        self.assertIn("https://github.com/terracodeiac/terracode/actions/runs/12", message.get_content())
 
 
 if __name__ == "__main__":
