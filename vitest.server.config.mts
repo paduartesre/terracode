@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 // which is excluded from vitest.config.ts by its .mjs extension. Node env, no DOM.
 export default defineConfig({
   test: {
-    include: ['server.test.mjs'],
+    include: ['server.test.mjs', 'tests/httpTestClient.test.mjs'],
     environment: 'node',
     reporters: ['default', 'json', 'junit'],
     outputFile: { json: '.reports/backend.json', junit: '.reports/backend.xml' },

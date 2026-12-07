@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import request from 'supertest'
+import request from './tests/http-test-client.mjs'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -734,7 +734,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (stopFileWatcher !== null) stopFileWatcher()
+  if (stopFileWatcher !== null) await stopFileWatcher()
   if (registryServer !== null) await new Promise(resolve => registryServer.close(resolve))
   fs.rmSync(base, { recursive: true, force: true })
 })
@@ -755,6 +755,40 @@ const waitForMarker = (file) => new Promise((resolve, reject) => {
   }
   watcher = fs.watch(path.dirname(file), check)
   check()
+})
+
+// CVE-2026-110910 regression: qs is a transitive dependency (express/body-parser,
+// superagent); it is resolved here through the hoisted install rather than added
+// as a direct dependency. With allowEmptyArrays enabled, keys containing query
+// delimiters must stay encoded data and never inject additional parameters.
+describe('qs query encoding (CVE-2026-110910)', () => {
+  it('encodes delimiter-bearing keys when stringifying empty arrays', async () => {
+    const { default: qs } = await import('qs')
+    // '=' and '&' inside a key must be percent-encoded, not emitted raw.
+    expect(qs.stringify({ 'a=b': [] }, { allowEmptyArrays: true })).toBe('a%3Db[]')
+    expect(qs.stringify({ 'a&b': [] }, { allowEmptyArrays: true })).toBe('a%26b[]')
+  })
+
+  it('does not inject extra parameters when re-parsing empty-array output', async () => {
+    const { default: qs } = await import('qs')
+    // The vulnerable 6.16.1 emitted "k=ey[]" which reparsed as two parameters;
+    // the encoded form must round-trip to a single key holding an empty array.
+    const serialized = qs.stringify({ 'k=ey': [] }, { allowEmptyArrays: true })
+    expect(serialized).toBe('k%3Dey[]')
+    const parsed = qs.parse(serialized, { allowEmptyArrays: true })
+    expect(Object.keys(parsed)).toEqual(['k=ey'])
+    expect(parsed['k=ey']).toEqual([])
+  })
+
+  it('keeps delimiter-bearing object keys as data through parse round-trips', async () => {
+    const { default: qs } = await import('qs')
+    const serialized = qs.stringify({ 'x=y': ['v1'], 'p&q': ['v2'] }, { allowEmptyArrays: true })
+    // No raw delimiters may appear outside their encoded form in the output.
+    expect(serialized).not.toMatch(/[^%]y=|&q/)
+    const parsed = qs.parse(serialized, { allowEmptyArrays: true })
+    expect(parsed['x=y']).toEqual(['v1'])
+    expect(parsed['p&q']).toEqual(['v2'])
+  })
 })
 
 describe('GET /api/files', () => {
@@ -4208,76 +4242,213 @@ describe('git branch/remote/sync operations', () => {
   })
 })
 
+// Opens an SSE stream against `baseUrl` and collects payloads. Both promises are
+// returned immediately:
+// - `connected`: resolves only once the server's hello frame has been received
+//   (the client is registered for broadcasts at that point); rejects on
+//   connection error, termination before hello, or the bounded readiness timeout
+//   (`readinessMs`, independent of the observation window). Callers must await it
+//   before touching the filesystem so observed events cannot be missed and
+//   negative assertions cannot pass on a stream that never connected.
+// - `result`: resolves with { headers, payloads } when the observation window —
+//   started after hello — expires or `until(payloads)` matches; rejects when the
+//   stream ends, closes, or errors before collection completes, including after
+//   hello. Completion is tracked explicitly: socket events triggered by cleanup
+//   after a successful settle are harmless no-ops, and every completion path
+//   clears its timers and releases the connection.
+function collectEvents(baseUrl, ms, until = null, readinessMs = 5_000) {
+  let resolveConnected
+  let rejectConnected
+  const connected = new Promise((resolve, reject) => {
+    resolveConnected = resolve
+    rejectConnected = reject
+  })
+  let resolveResult
+  let rejectResult
+  const result = new Promise((resolve, reject) => {
+    resolveResult = resolve
+    rejectResult = reject
+  })
+  // Both promises can reject; keep a rejection no caller awaits from surfacing as
+  // an unhandled rejection. Callers that await still observe the rejection.
+  connected.catch(() => {})
+  result.catch(() => {})
+
+  const payloads = []
+  let headers = {}
+  let buffer = ''
+  let completed = false // explicit completion tracking; set by the first settle
+  let ready = false // hello received: readiness resolved, window may start
+  let req = null
+  let res = null
+  let readinessTimer = null
+  let windowTimer = null
+
+  const release = () => {
+    if (readinessTimer !== null) clearTimeout(readinessTimer)
+    if (windowTimer !== null) clearTimeout(windowTimer)
+    readinessTimer = null
+    windowTimer = null
+    if (req !== null) req.destroy()
+    if (res !== null) res.destroy()
+  }
+
+  const succeed = () => {
+    if (completed) return
+    completed = true
+    release()
+    resolveResult({ headers, payloads })
+  }
+
+  const fail = error => {
+    if (completed) return
+    completed = true
+    release()
+    // A failure before hello also rejects readiness; after hello, connected is
+    // already resolved and only the collection fails.
+    if (!ready) rejectConnected(error)
+    rejectResult(error)
+  }
+
+  const onResponse = response => {
+    res = response
+    headers = response.headers
+    response.setEncoding('utf8')
+    response.on('data', chunk => {
+      buffer += chunk
+      let idx
+      while ((idx = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        for (const line of frame.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const payload = JSON.parse(line.slice(6))
+            payloads.push(payload)
+            if (!ready && payload !== null && typeof payload === 'object' && payload.type === 'hello') {
+              ready = true
+              if (readinessTimer !== null) clearTimeout(readinessTimer)
+              readinessTimer = null
+              resolveConnected()
+              // The observation window starts only after hello.
+              windowTimer = setTimeout(succeed, ms)
+            }
+          } catch {
+            // malformed frame; ignore it
+          }
+        }
+      }
+      if (ready && !completed && until !== null && until(payloads)) succeed()
+    })
+    response.on('end', () => fail(new Error(ready
+      ? 'Event stream ended before the observation window completed'
+      : 'Event stream ended before the hello frame')))
+    // A destroyed socket fires neither 'end' nor a request error; 'close' is the
+    // reliable termination signal. Harmless once completed (guarded by fail()).
+    response.on('close', () => fail(new Error(ready
+      ? 'Event stream closed before the observation window completed'
+      : 'Event stream closed before the hello frame')))
+    response.on('error', error => fail(error))
+  }
+
+  try {
+    req = http.get(`${baseUrl}/api/events`, onResponse)
+  } catch (error) {
+    fail(error)
+    return { connected, result }
+  }
+  req.on('error', error => fail(error))
+  readinessTimer = setTimeout(() => {
+    if (!completed && !ready) fail(new Error('Timed out waiting for the event stream hello frame'))
+  }, readinessMs)
+
+  return { connected, result }
+}
+
 describe('file watching & live events', () => {
   let server = null
   let url = ''
+  let watcher = null // chokidar instance from startFileWatcher, for readiness waits
   // base is only known after the top-level beforeAll runs, so resolve lazily.
   let lateRepo = '' // fresh dir: never added as a root before
   let lateFile = ''
+  let selfWriteFile = ''
+  let doomedFile = ''
+  let editedFile = ''
+  let renameSrcFile = ''
 
   beforeAll(async () => {
     lateRepo = path.join(base, 'late-repo')
     lateFile = path.join(lateRepo, 'late.txt')
     fs.mkdirSync(lateRepo)
+    // Exists before the root is added at runtime: the initial scan tracks it
+    // silently (ignoreInitial), so appending later proves live watching.
+    fs.writeFileSync(lateFile, 'late\n')
+    selfWriteFile = path.join(root, 'selfwrite.txt')
+    fs.writeFileSync(selfWriteFile, 'v1\n')
+    // Created before the watcher starts: tracked silently by the initial scan,
+    // so deleting it later emits a clean unlink (no awaitWriteFinish-held add).
+    doomedFile = path.join(root, 'doomed.txt')
+    fs.writeFileSync(doomedFile, 'bye\n')
+    // Pre-created so the initial scan tracks them silently: only the operation
+    // under test (append / rename) can produce an event for these paths.
+    editedFile = path.join(root, 'edited.txt')
+    fs.writeFileSync(editedFile, 'v1\n')
+    renameSrcFile = path.join(root, 'rename-src.txt')
+    fs.writeFileSync(renameSrcFile, 'move me\n')
+
     // A real (ephemeral-port) HTTP server so SSE streams can be read end-to-end.
     await new Promise(resolve => {
       server = app.listen(0, '127.0.0.1', resolve)
     })
     url = `http://127.0.0.1:${server.address().port}`
-    startFileWatcher([root])
+    watcher = startFileWatcher([root])
+    if (watcher !== null) await waitForWatcherReady(watcher)
   })
 
   afterAll(async () => {
-    stopFileWatcher()
+    await stopFileWatcher()
     if (server !== null) await new Promise(resolve => server.close(resolve))
   })
 
-  // Collect SSE data payloads for up to `ms` milliseconds. Resolves early when
-  // the optional `until(payloads)` predicate returns true. Returns the response
-  // headers plus every parsed JSON payload received in the window.
-  function collectEvents(ms, until = null) {
-    return new Promise(resolve => {
-      const payloads = []
-      let buffer = ''
-      let done = false
-      let headers = {}
-      const finish = () => {
-        if (done) return
-        done = true
-        clearTimeout(timer)
-        req.destroy()
-        resolve({ headers, payloads })
+  // Resolves when chokidar finishes its initial scan ('ready'). Attached
+  // synchronously right after startFileWatcher, so the event cannot be missed.
+  const waitForWatcherReady = (w, timeoutMs = 10_000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      w.off('ready', onReady)
+      reject(new Error('Timed out waiting for the watcher to become ready'))
+    }, timeoutMs)
+    function onReady() {
+      clearTimeout(timer)
+      resolve()
+    }
+    w.once('ready', onReady)
+  })
+
+  // Resolves once chokidar reports `dir` among its watched directories, i.e. the
+  // add triggered by POST /api/roots has been processed and subscribed.
+  const waitForRootWatched = (w, dir, timeoutMs = 10_000) => new Promise((resolve, reject) => {
+    const wanted = fs.realpathSync(dir)
+    const startedAt = Date.now()
+    const tick = () => {
+      for (const key of Object.keys(w.getWatched())) {
+        if (key === wanted || key.startsWith(wanted + path.sep)) return resolve()
       }
-      const timer = setTimeout(finish, ms)
-      const req = http.get(`${url}/api/events`, res => {
-        headers = res.headers
-        res.setEncoding('utf8')
-        res.on('data', chunk => {
-          buffer += chunk
-          let idx
-          while ((idx = buffer.indexOf('\n\n')) !== -1) {
-            const frame = buffer.slice(0, idx)
-            buffer = buffer.slice(idx + 2)
-            for (const line of frame.split('\n')) {
-              if (!line.startsWith('data: ')) continue
-              try {
-                payloads.push(JSON.parse(line.slice(6)))
-              } catch {
-                // malformed frame; ignore it
-              }
-            }
-          }
-          if (until !== null && until(payloads)) finish()
-        })
-      })
-    })
-  }
+      if (Date.now() - startedAt > timeoutMs) {
+        reject(new Error(`Timed out waiting for ${dir} to be watched`))
+        return
+      }
+      setTimeout(tick, 25)
+    }
+    tick()
+  })
 
   const sawChange = (payloads, p) =>
     payloads.some(e => e.type === 'fs-change' && Array.isArray(e.paths) && e.paths.includes(p))
 
   it('streams text/event-stream and sends an initial hello message', async () => {
-    const { headers, payloads } = await collectEvents(500)
+    const { result } = collectEvents(url, 500)
+    const { headers, payloads } = await result
     expect(headers['content-type']).toContain('text/event-stream')
     expect(payloads.length).toBeGreaterThanOrEqual(1)
     expect(payloads[0]).toEqual({ type: 'hello' })
@@ -4285,61 +4456,408 @@ describe('file watching & live events', () => {
 
   it('broadcasts fs-change events when a file is created on disk', async () => {
     const target = path.join(root, 'watched.txt')
-    const pending = collectEvents(8000, ps => sawChange(ps, target))
-    await new Promise(r => setTimeout(r, 300)) // let the stream connect first
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, target))
+    await connected // stream is live before the write
     fs.writeFileSync(target, 'born\n')
-    const { payloads } = await pending
+    const { payloads } = await result
     expect(sawChange(payloads, target)).toBe(true)
   })
 
   it('broadcasts fs-change events when a directory is created', async () => {
     const dir = path.join(root, 'watched-dir')
-    const pending = collectEvents(8000, ps => sawChange(ps, dir))
-    await new Promise(r => setTimeout(r, 300))
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, dir))
+    await connected
     fs.mkdirSync(dir)
-    const { payloads } = await pending
+    const { payloads } = await result
     expect(sawChange(payloads, dir)).toBe(true)
   })
 
-  it('does not echo changes made by the API itself', async () => {
-    const target = path.join(root, 'selfwrite.txt')
-    fs.writeFileSync(target, 'v1\n')
-    await new Promise(r => setTimeout(r, 1500)) // let the initial add event settle
+  it('broadcasts fs-change events when an existing file is edited', async () => {
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, editedFile))
+    await connected
+    fs.appendFileSync(editedFile, 'v2\n')
+    const { payloads } = await result
+    expect(sawChange(payloads, editedFile)).toBe(true)
+  })
 
-    const pending = collectEvents(900)
-    const put = request(app).put('/api/file-content').send({ path: target, content: 'v2\n' })
-    await new Promise(r => setTimeout(r, 150)) // PUT lands inside the collection window
-    expect((await put).status).toBe(200)
-    const { payloads } = await pending
-    expect(sawChange(payloads, target)).toBe(false)
+  it('broadcasts fs-change events when a file is deleted', async () => {
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, doomedFile))
+    await connected
+    fs.rmSync(doomedFile)
+    const { payloads } = await result
+    expect(sawChange(payloads, doomedFile)).toBe(true)
+  })
+
+  it('broadcasts fs-change events when a file is renamed', async () => {
+    const to = path.join(root, 'rename-dst.txt')
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, to))
+    await connected
+    fs.renameSync(renameSrcFile, to)
+    const { payloads } = await result
+    expect(sawChange(payloads, to)).toBe(true)
+  })
+
+  it('does not echo changes made by the API itself', async () => {
+    // selfwrite.txt was created before the watcher started, so no initial event
+    // exists; only the suppressed PUT write could produce one.
+    const { connected, result } = collectEvents(url, 900)
+    await connected
+    const res = await request(app).put('/api/file-content').send({ path: selfWriteFile, content: 'v2\n' })
+    expect(res.status).toBe(200)
+    const { payloads } = await result
+    expect(sawChange(payloads, selfWriteFile)).toBe(false)
   })
 
   it('watches roots added at runtime via POST /api/roots', async () => {
-    const pending = collectEvents(8000, ps => sawChange(ps, lateFile))
-    await new Promise(r => setTimeout(r, 300))
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, lateFile))
+    await connected
     const res = await request(app).post('/api/roots').send({ path: lateRepo })
     expect(res.status).toBe(200)
-    await new Promise(r => setTimeout(r, 500)) // let chokidar start watching the new root
-    fs.writeFileSync(lateFile, 'late\n')
-    const { payloads } = await pending
+    await waitForRootWatched(watcher, lateRepo) // subscribed before the write
+    fs.appendFileSync(lateFile, 'appended\n')
+    const { payloads } = await result
     expect(sawChange(payloads, lateFile)).toBe(true)
   }, 12_000)
 
+  it('stops broadcasting after a runtime root is removed', async () => {
+    const removedRepo = path.join(base, 'removed-repo')
+    const tracked = path.join(removedRepo, 'tracked.txt')
+
+    const { connected: addedConnected, result: addedResult } = collectEvents(url, 8000, ps => sawChange(ps, tracked))
+    await addedConnected
+    // Setup writes happen after readiness and target an unwatched location until
+    // POST /api/roots adds it, so they cannot produce events of their own.
+    fs.mkdirSync(removedRepo)
+    fs.writeFileSync(tracked, 'first\n')
+    expect((await request(app).post('/api/roots').send({ path: removedRepo })).status).toBe(200)
+    await waitForRootWatched(watcher, removedRepo)
+    fs.appendFileSync(tracked, 'second\n')
+    const { payloads: addedPayloads } = await addedResult
+    expect(sawChange(addedPayloads, tracked)).toBe(true)
+
+    expect((await request(app).delete('/api/roots').query({ path: removedRepo })).status).toBe(200)
+    const { connected: quietConnected, result: quietResult } = collectEvents(url, 900)
+    await quietConnected
+    fs.appendFileSync(tracked, 'third\n')
+    const { payloads: quietPayloads } = await quietResult
+    expect(sawChange(quietPayloads, tracked)).toBe(false)
+  }, 15_000)
+
+  it('watches symlinks as themselves and never their targets', async () => {
+    const outside = path.join(base, 'symlink-target.txt')
+    const other = path.join(base, 'symlink-other.txt')
+    const link = path.join(root, 'watched-link')
+
+    // The link itself is reported when created: it is watched as a file.
+    const { connected: createdConnected, result: createdResult } = collectEvents(url, 8000, ps => sawChange(ps, link))
+    await createdConnected
+    // Setup files live outside every watched root, so writing them cannot emit.
+    fs.writeFileSync(outside, 'outside v1\n')
+    fs.writeFileSync(other, 'other v1\n')
+    fs.symlinkSync(outside, link)
+    const { payloads: createdPayloads } = await createdResult
+    expect(sawChange(createdPayloads, link)).toBe(true)
+
+    // Editing the target outside the root must not broadcast anything.
+    const { connected: quietConnected, result: quietResult } = collectEvents(url, 900)
+    await quietConnected
+    fs.appendFileSync(outside, 'more\n')
+    const { payloads: quietPayloads } = await quietResult
+    expect(sawChange(quietPayloads, outside)).toBe(false)
+
+    // Retargeting the link is reported for the link path itself.
+    const { connected: retargetedConnected, result: retargetedResult } = collectEvents(url, 8000, ps => sawChange(ps, link))
+    await retargetedConnected
+    fs.rmSync(link)
+    fs.symlinkSync(other, link)
+    const { payloads: retargetedPayloads } = await retargetedResult
+    expect(sawChange(retargetedPayloads, link)).toBe(true)
+  }, 20_000)
+
   it('ignores changes inside .git and node_modules', async () => {
     const gitFile = path.join(root, '.git', 'HEAD')
-    fs.mkdirSync(path.dirname(gitFile), { recursive: true })
     const nmFile = path.join(root, 'node_modules', 'pkg.txt')
-    fs.mkdirSync(path.dirname(nmFile), { recursive: true })
 
-    const pending = collectEvents(1200)
-    await new Promise(r => setTimeout(r, 300))
+    const { connected, result } = collectEvents(url, 1200)
+    await connected
+    fs.mkdirSync(path.dirname(gitFile), { recursive: true })
+    fs.mkdirSync(path.dirname(nmFile), { recursive: true })
     fs.writeFileSync(gitFile, 'ref: refs/heads/main\n')
     fs.writeFileSync(nmFile, 'dep\n')
-    const { payloads } = await pending
+    const { payloads } = await result
     expect(sawChange(payloads, gitFile)).toBe(false)
     expect(sawChange(payloads, nmFile)).toBe(false)
   })
+
+  it('stops broadcasting after shutdown and resumes after a restart', async () => {
+    const quietTarget = path.join(root, 'shutdown-quiet.txt')
+    await stopFileWatcher()
+    watcher = null
+
+    const { connected: quietConnected, result: quietResult } = collectEvents(url, 700)
+    await quietConnected
+    fs.writeFileSync(quietTarget, 'ignored\n')
+    const { payloads: quietPayloads } = await quietResult
+    expect(sawChange(quietPayloads, quietTarget)).toBe(false)
+
+    watcher = startFileWatcher([root])
+    if (watcher !== null) await waitForWatcherReady(watcher)
+    const target = path.join(root, 'restart.txt')
+    const { connected, result } = collectEvents(url, 8000, ps => sawChange(ps, target))
+    await connected
+    fs.writeFileSync(target, 'back\n')
+    const { payloads } = await result
+    expect(sawChange(payloads, target)).toBe(true)
+  }, 20_000)
 })
+
+describe('SSE readiness synchronization (collectEvents)', () => {
+  // Controlled SSE servers on ephemeral ports exercise the readiness contract
+  // directly, without the real app server.
+
+  it('holds filesystem operations until the hello frame arrives on a delayed stream', async () => {
+    const delayMs = 200
+    let helloTimer = null
+    let matchTimer = null
+    const slow = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      helloTimer = setTimeout(() => {
+        res.write('data: {"type":"hello"}\n\n')
+        // After hello, send the frame the predicate waits for so collection
+        // completes through an explicit match rather than a forced disconnect.
+        matchTimer = setTimeout(() => res.write('data: {"type":"fs-change","paths":["gate"]}\n\n'), 50)
+      }, delayMs)
+      req.on('close', () => {
+        clearTimeout(helloTimer)
+        clearTimeout(matchTimer)
+        res.end()
+      })
+    })
+    await new Promise(resolve => slow.listen(0, '127.0.0.1', resolve))
+    const baseUrl = `http://127.0.0.1:${slow.address().port}`
+    const marker = path.join(base, `gate-marker-${Date.now()}.txt`)
+    try {
+      expect(fs.existsSync(marker)).toBe(false)
+      const { connected, result } = collectEvents(
+        baseUrl,
+        5_000,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('gate'))
+      )
+      let mutated = false
+      // Mirrors the watcher tests: the filesystem operation is gated on readiness.
+      const gate = (async () => {
+        await connected
+        fs.writeFileSync(marker, 'unblocked\n')
+        mutated = true
+      })()
+      // Hello has not been sent yet, so the gated operation must not have run.
+      expect(mutated).toBe(false)
+      expect(fs.existsSync(marker)).toBe(false)
+      await gate
+      expect(mutated).toBe(true)
+      expect(fs.existsSync(marker)).toBe(true)
+      fs.rmSync(marker)
+      // Collection completes through the predicate; hello must be among payloads.
+      const { payloads } = await result
+      expect(payloads[0]).toEqual({ type: 'hello' })
+      expect(payloads.some(p => p.type === 'fs-change')).toBe(true)
+    } finally {
+      clearTimeout(helloTimer)
+      clearTimeout(matchTimer)
+      if (fs.existsSync(marker)) fs.rmSync(marker)
+      slow.closeAllConnections()
+      await new Promise(resolve => slow.close(resolve))
+    }
+  })
+
+  it('rejects readiness when the connection fails so negative assertions cannot false-pass', async () => {
+    // Reserve a port, then release it: connecting now deterministically fails.
+    const probe = http.createServer()
+    await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve))
+    const deadUrl = `http://127.0.0.1:${probe.address().port}`
+    await new Promise(resolve => probe.close(resolve))
+
+    const { connected, result } = collectEvents(deadUrl, 1_500)
+    // A negative-event test awaits readiness before asserting "no events were
+    // observed"; with a failed connection that await must throw instead of
+    // resolving into an empty payload list that would silently pass.
+    let reachedNegativeAssertion = false
+    try {
+      await connected
+      reachedNegativeAssertion = true
+    } catch (error) {
+      expect(error).toBeInstanceOf(Error)
+    }
+    expect(reachedNegativeAssertion).toBe(false)
+    // The collection rejects too: an empty payload list resolving successfully is
+    // exactly the false pass that readiness rejection prevents.
+    await expect(result).rejects.toThrow()
+  })
+
+  it('rejects readiness and collection on termination before hello', async () => {
+    // Accepts the connection and ends the response without sending any frame.
+    const abrupt = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end()
+    })
+    await new Promise(resolve => abrupt.listen(0, '127.0.0.1', resolve))
+    try {
+      const first = collectEvents(`http://127.0.0.1:${abrupt.address().port}`, 2_000)
+      await expect(first.connected).rejects.toThrow(/ended before the hello frame/)
+      await expect(first.result).rejects.toThrow(/ended before the hello frame/)
+    } finally {
+      abrupt.closeAllConnections()
+      await new Promise(resolve => abrupt.close(resolve))
+    }
+
+    // Stays open but never writes anything: readiness and collection must both
+    // reject at the bounded readiness timeout.
+    const silent = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => silent.listen(0, '127.0.0.1', resolve))
+    try {
+      const second = collectEvents(`http://127.0.0.1:${silent.address().port}`, 5_000, null, 300)
+      await expect(second.connected).rejects.toThrow(/Timed out/)
+      await expect(second.result).rejects.toThrow(/Timed out/)
+    } finally {
+      silent.closeAllConnections()
+      await new Promise(resolve => silent.close(resolve))
+    }
+  })
+
+  it('rejects the collection on premature EOF after hello', async () => {
+    // Sends hello (readiness succeeds), then ends the response mid-observation.
+    const eof = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.end(), 50)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => eof.listen(0, '127.0.0.1', resolve))
+    try {
+      const { connected, result } = collectEvents(`http://127.0.0.1:${eof.address().port}`, 5_000)
+      await connected // hello arrived: readiness is fine
+      await expect(result).rejects.toThrow(/ended before the observation window completed/)
+    } finally {
+      eof.closeAllConnections()
+      await new Promise(resolve => eof.close(resolve))
+    }
+  })
+
+  it('rejects the collection on socket failure after hello', async () => {
+    // Sends hello, then destroys the socket: surfaces as a request error or an
+    // aborted/closed response before the observation window completes.
+    const broken = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => req.socket.destroy(), 50)
+    })
+    await new Promise(resolve => broken.listen(0, '127.0.0.1', resolve))
+    try {
+      const { connected, result } = collectEvents(`http://127.0.0.1:${broken.address().port}`, 5_000)
+      await connected // hello arrived: readiness is fine
+      await expect(result).rejects.toThrow(/observation window completed|aborted/)
+    } finally {
+      broken.closeAllConnections()
+      await new Promise(resolve => broken.close(resolve))
+    }
+  })
+
+  it('keeps a connected quiet stream observable for the complete window', async () => {
+    // Sends hello and stays silent: collection must run the full window and then
+    // resolve successfully with what was observed (the hello frame).
+    const quiet = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => quiet.listen(0, '127.0.0.1', resolve))
+    try {
+      const windowMs = 400
+      const startedAt = Date.now()
+      const { connected, result } = collectEvents(`http://127.0.0.1:${quiet.address().port}`, windowMs)
+      await connected
+      const helloAt = Date.now()
+      const { payloads } = await result
+      // The window is measured from hello and ran to expiry, not cut short.
+      expect(Date.now() - helloAt).toBeGreaterThanOrEqual(windowMs - 50)
+      expect(payloads).toEqual([{ type: 'hello' }])
+      expect(startedAt).toBeLessThan(helloAt + windowMs)
+    } finally {
+      quiet.closeAllConnections()
+      await new Promise(resolve => quiet.close(resolve))
+    }
+  })
+
+  it('completes successfully when the until predicate matches before the window ends', async () => {
+    const match = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.write('data: {"type":"fs-change","paths":["matched.txt"]}\n\n'), 50)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => match.listen(0, '127.0.0.1', resolve))
+    try {
+      const windowMs = 5_000 // far longer than the match delay: proves early completion
+      const startedAt = Date.now()
+      const { connected, result } = collectEvents(
+        `http://127.0.0.1:${match.address().port}`,
+        windowMs,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('matched.txt'))
+      )
+      await connected
+      const { payloads } = await result
+      expect(Date.now() - startedAt).toBeLessThan(windowMs / 2) // resolved early, not at expiry
+      expect(payloads[0]).toEqual({ type: 'hello' })
+      expect(sawChangePayloads(payloads, 'matched.txt')).toBe(true)
+    } finally {
+      match.closeAllConnections()
+      await new Promise(resolve => match.close(resolve))
+    }
+  })
+
+  it('produces no additional failure from cleanup after successful completion', async () => {
+    const clean = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"hello"}\n\n')
+      setTimeout(() => res.write('data: {"type":"fs-change","paths":["done.txt"]}\n\n'), 30)
+      req.on('close', () => res.end())
+    })
+    await new Promise(resolve => clean.listen(0, '127.0.0.1', resolve))
+    const unhandled = []
+    const onUnhandled = reason => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const { connected, result } = collectEvents(
+        `http://127.0.0.1:${clean.address().port}`,
+        5_000,
+        ps => ps.some(p => p.type === 'fs-change' && Array.isArray(p.paths) && p.paths.includes('done.txt'))
+      )
+      await connected
+      const settled = await result // completed successfully via the predicate
+      expect(settled.payloads.length).toBeGreaterThanOrEqual(2)
+
+      // Cleanup AFTER completion: destroy connections and close the server. The
+      // resulting socket events must not reject, throw, or leak rejections.
+      clean.closeAllConnections()
+      await new Promise(resolve => clean.close(resolve))
+      await new Promise(resolve => setTimeout(resolve, 80)) // let stray events land
+
+      const again = await result.then(value => ({ ok: value }), error => ({ error }))
+      expect(again.ok).toBeDefined() // still fulfilled with the original payloads
+      expect(unhandled).toEqual([]) // no unhandled rejections from cleanup
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      clean.closeAllConnections()
+      await new Promise(resolve => clean.close(resolve))
+    }
+  })
+})
+
+const sawChangePayloads = (payloads, p) =>
+  payloads.some(e => e.type === 'fs-change' && Array.isArray(e.paths) && e.paths.includes(p))
 
 
 describe('Terraform graph / drift / registry / cost', () => {

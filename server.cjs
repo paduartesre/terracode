@@ -4585,10 +4585,13 @@ function startFileWatcher(roots) {
 }
 
 function stopFileWatcher() {
-  if (fileWatcher !== null) {
-    fileWatcher.close();
-    fileWatcher = null;
-  }
+  if (fileWatcher === null) return Promise.resolve();
+  const closing = fileWatcher;
+  fileWatcher = null;
+  // chokidar v6 close() is async and terminal: the promise lets shutdown paths
+  // await teardown, while startFileWatcher may overlap it safely because shared
+  // watch resources detach per subscriber.
+  return closing.close();
 }
 
 // Integrated terminal API (/api/terminal/*): loopback Host + Origin validation
@@ -4620,7 +4623,7 @@ if (require.main === module) {
     process.on(signal, () => {
       void (async () => {
         await stopAllTerminalSessions();
-        stopFileWatcher();
+        await stopFileWatcher();
         process.exit(signal === 'SIGINT' ? 0 : 143);
       })();
     });
