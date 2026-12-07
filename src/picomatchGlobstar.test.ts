@@ -7,17 +7,20 @@
 //
 // These assertions run against the picomatch actually installed for this repo,
 // so a dependency update that drops the override fails here instead of
-// silently reintroducing the bypass. Branch coverage is pattern-driven: patterns
+// silently reintroducing the bypass. Coverage is pattern-driven: patterns
 // matching picomatch's fastpaths whitelist (`**`, `**/*`, `**/**`) exercise the
 // optimized path, while others (e.g. `**/bar`, deny patterns with literal text)
-// fall back to the regex generator. Both option sets verify the fix works under
-// different configurations; nocase adds case-insensitive matching but does not
-// control which internal code path runs.
+// fall back to the regex generator. The option sets pin both internal code
+// paths explicitly: `fastpaths: true` forces the optimized branch and
+// `fastpaths: false` forces the regex-generator branch for every case, so a
+// regression in either path is caught. `nocase` adds case-insensitive matching
+// but does not control which internal code path runs.
 
 import { describe, expect, it } from 'vitest'
 import picomatch from 'picomatch'
 
-// [pattern, path] pairs where a globstar must match across line terminators.
+// [pattern, path] pairs where a globstar must match across line terminators:
+// LF, CR, CRLF, U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH SEPARATOR).
 const NEWLINE_CASES: Array<[string, string]> = [
   ['**', 'hello\nworld'],
   ['**/*', 'foo/hello\nworld'],
@@ -26,10 +29,21 @@ const NEWLINE_CASES: Array<[string, string]> = [
   ['**', 'hello\rworld'],
   ['**/*', 'foo/hello\r\nworld'],
   ['**/bar', 'foo\rbar/bar'],
+  ['**', 'hello\u2028world'],
+  ['**/*', 'foo/hello\u2028world'],
+  ['**/bar', 'foo\u2028bar/bar'],
+  ['**/**', 'foo\u2029bar/baz\u2028qux'],
+  ['**', 'hello\r\nworld'],
+  ['**/*', 'foo/hello\r\nworld'],
+  ['**', 'hello\u2029world'],
+  ['**/*', 'foo/hello\u2029world'],
+  ['**/bar', 'foo\u2029bar/bar'],
 ]
 
 const OPTION_SETS = [
   { label: 'default options', options: {} },
+  { label: 'fastpaths enabled', options: { fastpaths: true } },
+  { label: 'fastpaths disabled', options: { fastpaths: false } },
   { label: 'nocase (case-insensitive)', options: { nocase: true } },
 ] as const
 
@@ -45,16 +59,27 @@ describe('picomatch globstar matches line terminators (CVE-2026-138148)', () => 
         expect(denied('dir/secret\nfile.txt')).toBe(true)
         expect(denied('dir/other.txt')).toBe(false)
       })
+
+      it('applies a ** deny pattern to names containing U+2028/U+2029', () => {
+        const deniedLineSep = picomatch('**/secret\u2028file.txt', options)
+        expect(deniedLineSep('dir/secret\u2028file.txt')).toBe(true)
+        expect(deniedLineSep('dir/other.txt')).toBe(false)
+        const deniedParaSep = picomatch('**/secret\u2029file.txt', options)
+        expect(deniedParaSep('dir/secret\u2029file.txt')).toBe(true)
+        expect(deniedParaSep('dir/other.txt')).toBe(false)
+      })
     })
   }
 
   it('keeps ordinary globbing behaviour unchanged', () => {
-    expect(picomatch.isMatch('a/b/c.md', '**/*.md')).toBe(true)
-    expect(picomatch.isMatch('abc', '*')).toBe(true)
-    expect(picomatch.isMatch('a/b/c/d', 'a/**/d')).toBe(true)
+    for (const options of [{}, { fastpaths: true }, { fastpaths: false }] as const) {
+      expect(picomatch.isMatch('a/b/c.md', '**/*.md', options)).toBe(true)
+      expect(picomatch.isMatch('abc', '*', options)).toBe(true)
+      expect(picomatch.isMatch('a/b/c/d', 'a/**/d', options)).toBe(true)
+      // A single star still must not cross a path separator.
+      expect(picomatch.isMatch('a/b/c', 'a/*', options)).toBe(false)
+      expect(picomatch.isMatch('a/b/c', 'a/*/c', options)).toBe(true)
+    }
     expect(picomatch.isMatch('A/B', 'a/*', { nocase: true })).toBe(true)
-    // A single star still must not cross a path separator.
-    expect(picomatch.isMatch('a/b/c', 'a/*')).toBe(false)
-    expect(picomatch.isMatch('a/b/c', 'a/*/c')).toBe(true)
   })
 })

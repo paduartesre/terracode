@@ -27,7 +27,9 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "package:pilot": "node scripts/build-pilot.mjs",
-    "test:pilot": "node scripts/smoke-pilot.mjs"
+    "test:pilot": "node scripts/smoke-pilot.mjs",
+    "check:packaging": "node scripts/check-packaging.mjs",
+    "prepare": "node scripts/prepare-postject.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -60,7 +62,10 @@
   },
   "overrides": {
     "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/838c9d791cbd0e7c92e858f71ae38f6597416c09",
-    "commander": "^9.5.0",
+    "postject": {
+      "commander": "15.1.0"
+    },
+    "@babel/code-frame": "8.1.5",
     "nanoid": "^6.0.2",
     "pretty-format": "^30.5.1"
   }
