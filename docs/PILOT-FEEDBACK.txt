@@ -1,6 +1,6 @@
 TerraCode — feedback de usabilidade / usability feedback
 Enviar para / Send to: pedroduarte@terracodeiac.com
-Issues: https://github.com/paduartesre/terracode/issues
+Issues: https://github.com/terracodeiac/terracode/issues
 Participação voluntária e sem remuneração / Voluntary, unpaid participation.
 
 Nome / Name:

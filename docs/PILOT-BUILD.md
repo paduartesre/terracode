@@ -1,6 +1,6 @@
 # Community executable distribution
 
-The community source, issues, and executable releases belong in [paduartesre/terracode](https://github.com/paduartesre/terracode). Executables are an optional installation method; publish each package only after platform validation and confirmation of its corresponding source. Community participation is voluntary, free of charge, and unpaid.
+The community source, issues, and executable releases belong in [terracodeiac/terracode](https://github.com/terracodeiac/terracode). Executables are an optional installation method; publish each package only after platform validation and confirmation of its corresponding source. Community participation is voluntary, free of charge, and unpaid.
 
 ## Tester package
 
@@ -37,7 +37,7 @@ The smoke test copies only the executable into a fresh temporary directory, uses
 
 ## Distribution and review
 
-After validation, publish executables through [GitHub Releases](https://github.com/paduartesre/terracode/releases) with their matching source and build instructions.
+After validation, publish executables through [GitHub Releases](https://github.com/terracodeiac/terracode/releases) with their matching source and build instructions.
 
 Start with the included demo, then an authorized test project. Ask each tester whether they installed without help, what task they attempted, what was useful/confusing and whether they would use TerraCode again. Never collect credentials, state or client data. There is no automatic telemetry, feedback upload or updater added by the packaging layer.
 
